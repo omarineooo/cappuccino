@@ -1,26 +1,173 @@
-@import "tailwindcss";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --base: 248 249 252;
+  --surface: 255 255 255;
+  --panel: 241 243 249;
+  --line: 224 228 238;
+  --ink: 17 19 28;
+  --muted: 99 105 125;
+  --brand: 91 76 240;
+  --brand2: 8 145 178;
+  --gold: 176 128 20;
+  --good: 16 152 108;
+  --bad: 220 66 92;
+  color-scheme: light;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+.dark {
+  --base: 8 8 14;
+  --surface: 15 16 24;
+  --panel: 21 23 34;
+  --line: 38 41 56;
+  --ink: 236 238 247;
+  --muted: 150 156 176;
+  --brand: 124 108 255;
+  --brand2: 34 211 238;
+  --gold: 243 201 105;
+  --good: 52 211 153;
+  --bad: 251 113 133;
+  color-scheme: dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-page text-ink antialiased;
+    font-feature-settings: 'kern' 1;
+  }
+
+  ::selection {
+    background-color: rgb(var(--brand) / 0.3);
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: rgb(var(--line));
+    border-radius: 9999px;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer components {
+  .container-page {
+    @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8;
+  }
+
+  .card {
+    @apply rounded-2xl border border-line/80 bg-surface/80 shadow-card backdrop-blur-sm;
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold text-white shadow-glow transition duration-200 hover:brightness-110 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60;
+    background-image: linear-gradient(135deg, rgb(var(--brand)), rgb(var(--brand2)));
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface/60 px-5 py-3 text-sm font-semibold text-ink transition duration-200 hover:border-brand/60 hover:bg-surface active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-2 rounded-full border border-line bg-panel/50 px-3.5 py-1.5 text-xs font-semibold text-muted transition duration-200 hover:border-brand/50 hover:text-ink;
+  }
+
+  .chip-active {
+    @apply border-transparent text-white shadow-glow hover:text-white;
+    background-image: linear-gradient(135deg, rgb(var(--brand)), rgb(var(--brand2)));
+  }
+
+  .tag {
+    @apply rounded-md border border-line/70 bg-panel/50 px-2 py-0.5 text-[11px] font-medium text-muted;
+  }
+
+  .input {
+    @apply w-full rounded-xl border border-line bg-panel/50 px-4 py-3 text-sm text-ink outline-none transition placeholder:text-muted/70 focus:border-brand/70 focus:ring-2 focus:ring-brand/20;
+  }
+
+  .skeleton {
+    @apply animate-shimmer rounded-xl;
+    background-image: linear-gradient(
+      90deg,
+      rgb(var(--panel) / 0.5),
+      rgb(var(--line) / 0.8),
+      rgb(var(--panel) / 0.5)
+    );
+    background-size: 200% 100%;
+  }
+}
+
+@layer utilities {
+  .text-gradient {
+    background-image: linear-gradient(
+      120deg,
+      rgb(var(--brand)),
+      rgb(var(--brand2)) 55%,
+      rgb(var(--gold))
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .bg-grid {
+    background-image:
+      linear-gradient(rgb(var(--line) / 0.4) 1px, transparent 1px),
+      linear-gradient(90deg, rgb(var(--line) / 0.4) 1px, transparent 1px);
+    background-size: 56px 56px;
+    -webkit-mask-image: radial-gradient(circle at 50% 0%, black, transparent 72%);
+    mask-image: radial-gradient(circle at 50% 0%, black, transparent 72%);
+  }
+
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+}
+
+/* CodeMirror لازم ياخد نفس هوية الموقع */
+.cm-editor {
+  background-color: transparent !important;
+  font-size: 13.5px;
+}
+
+.cm-editor.cm-focused {
+  outline: none !important;
+}
+
+.cm-gutters {
+  background-color: transparent !important;
+  border-inline-end: 1px solid rgb(var(--line) / 0.7) !important;
+  color: rgb(var(--muted)) !important;
+}
+
+.cm-scroller {
+  font-family: 'JetBrains Mono', Consolas, monospace !important;
+  line-height: 1.7 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
 }
