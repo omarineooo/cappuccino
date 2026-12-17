@@ -66,7 +66,7 @@ export async function fetchProblems({ level = 'all', topic = 'all', count = 5 } 
     const data = await response.json().catch(() => ({}));
 
     if (!response.ok || !Array.isArray(data.problems) || data.problems.length === 0) {
-      throw new Error(data.error || 'مفيش مسائل مطابقة');
+      throw new Error(data.error || 'No matching problems');
     }
 
     rememberList(data.problems);
@@ -81,7 +81,7 @@ export async function fetchProblems({ level = 'all', topic = 'all', count = 5 } 
     return {
       problems: filterMockProblems({ min, max, topic, count }),
       source: 'mock',
-      notice: 'مش قادرين نوصل لـCodeforces دلوقتي، دي مسائل تجريبية بنفس الشكل.',
+      notice: 'Cannot reach Codeforces right now, so these are demo problems with the same shape.',
       error: null,
     };
   }

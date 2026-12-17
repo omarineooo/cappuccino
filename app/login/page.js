@@ -8,8 +8,8 @@ import { IconAlert, IconCheck, IconLoader, IconSparkles, IconUser } from '@/comp
 import { cn } from '@/utils/format';
 
 const MODES = [
-  { id: 'signin', label: 'تسجيل الدخول' },
-  { id: 'signup', label: 'حساب جديد' },
+  { id: 'signin', label: 'Sign in' },
+  { id: 'signup', label: 'Create account' },
 ];
 
 export default function LoginPage() {
@@ -30,7 +30,7 @@ export default function LoginPage() {
 
     const supabase = getSupabaseBrowserClient();
     if (!supabase) {
-      setError('Supabase مش متوصّل. ضيف المفاتيح في .env.local وشغّل السيرفر تاني.');
+      setError('Supabase is not connected. Add the keys to .env.local and restart the server.');
       return;
     }
 
@@ -52,11 +52,11 @@ export default function LoginPage() {
           router.push('/problems');
           router.refresh();
         } else {
-          setMessage('بعتنالك إيميل تأكيد. افتحه وبعدين سجّل دخول.');
+          setMessage('We sent you a confirmation email. Open it, then sign in.');
         }
       }
     } catch (caught) {
-      setError(caught?.message || 'حصلت مشكلة، جرّب تاني.');
+      setError(caught?.message || 'Something went wrong. Try again.');
     } finally {
       setBusy(false);
     }
@@ -66,27 +66,27 @@ export default function LoginPage() {
     <div className="container-page py-14">
       <div className="mx-auto max-w-md">
         <div className="text-center">
-          <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl border border-line bg-panel/60 text-brand">
+          <span className="inline-flex h-12 w-12 items-center justify-center border border-line bg-panel/60 text-brand">
             <IconUser className="h-5 w-5" />
           </span>
-          <h1 className="mt-4 text-2xl font-extrabold">حسابك في JudgeCraft</h1>
+          <h1 className="mt-4 text-2xl font-extrabold">Your JudgeCraft account</h1>
           <p className="mt-2 text-sm text-muted">
-            الحساب بيحفظ تقدّمك، وخريطة نقاط ضعفك، وكل محاولاتك.
+            The account saves your progress, your weak-spot map and every attempt.
           </p>
         </div>
 
         {!configured ? (
-          <div className="mt-6 flex items-start gap-2 rounded-xl border border-gold/30 bg-gold/10 px-4 py-3 text-xs leading-relaxed text-gold">
+          <div className="mt-6 flex items-start gap-2 border border-gold/30 bg-gold/10 px-4 py-3 text-xs leading-relaxed text-gold">
             <IconAlert className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              Supabase مش متوصّل، فالحسابات مقفولة دلوقتي. الموقع شغال بوضع الديمو، وتقدر
-              تحل مسائل من غير حساب.
+              Supabase is not connected, so accounts are closed for now. The site runs in demo
+              mode and you can solve problems without an account.
             </span>
           </div>
         ) : null}
 
         <form onSubmit={handleSubmit} className="card mt-6 space-y-4 p-6">
-          <div className="flex items-center gap-1 rounded-xl border border-line/70 bg-panel/40 p-1">
+          <div className="flex items-center gap-1 border border-line/70 bg-panel/40 p-1">
             {MODES.map((item) => (
               <button
                 key={item.id}
@@ -97,8 +97,8 @@ export default function LoginPage() {
                   setMessage(null);
                 }}
                 className={cn(
-                  'flex-1 rounded-lg px-3 py-2 text-xs font-bold transition',
-                  mode === item.id ? 'bg-surface text-ink shadow-sm' : 'text-muted hover:text-ink'
+                  'flex-1 px-3 py-2 text-xs font-bold transition-colors duration-150',
+                  mode === item.id ? 'bg-surface text-ink' : 'text-muted hover:text-ink'
                 )}
               >
                 {item.label}
@@ -108,7 +108,7 @@ export default function LoginPage() {
 
           <div>
             <label htmlFor="email" className="text-[11px] font-semibold text-muted">
-              الإيميل
+              Email
             </label>
             <input
               id="email"
@@ -125,7 +125,7 @@ export default function LoginPage() {
 
           <div>
             <label htmlFor="password" className="text-[11px] font-semibold text-muted">
-              الباسورد
+              Password
             </label>
             <input
               id="password"
@@ -142,14 +142,14 @@ export default function LoginPage() {
           </div>
 
           {error ? (
-            <div className="flex items-start gap-2 rounded-xl border border-bad/30 bg-bad/10 px-3 py-2.5 text-xs leading-relaxed text-bad">
+            <div className="flex items-start gap-2 border border-bad/30 bg-bad/10 px-3 py-2.5 text-xs leading-relaxed text-bad">
               <IconAlert className="mt-0.5 h-4 w-4 shrink-0" />
               <span dir="auto">{error}</span>
             </div>
           ) : null}
 
           {message ? (
-            <div className="flex items-start gap-2 rounded-xl border border-good/30 bg-good/10 px-3 py-2.5 text-xs leading-relaxed text-good">
+            <div className="flex items-start gap-2 border border-good/30 bg-good/10 px-3 py-2.5 text-xs leading-relaxed text-good">
               <IconCheck className="mt-0.5 h-4 w-4 shrink-0" />
               <span>{message}</span>
             </div>
@@ -159,18 +159,18 @@ export default function LoginPage() {
             {busy ? (
               <>
                 <IconLoader className="h-4 w-4 animate-spin" />
-                لحظة
+                One moment
               </>
             ) : mode === 'signin' ? (
-              'دخول'
+              'Sign in'
             ) : (
-              'اعمل حساب'
+              'Create account'
             )}
           </button>
 
           <p className="flex items-center justify-center gap-1.5 text-[11px] text-muted">
             <IconSparkles className="h-3 w-3 text-gold" />
-            حل المسائل شغال من غير حساب، الحساب بس بيحفظ تقدّمك.
+            Solving works without an account. An account just saves your progress.
           </p>
         </form>
       </div>

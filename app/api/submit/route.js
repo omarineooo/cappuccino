@@ -13,7 +13,7 @@ export async function POST(request) {
   if (!base) {
     return NextResponse.json(
       {
-        error: 'Judge0 مش متوصّل. حط JUDGE0_URL في .env.local، وبعدها الحكم هيشتغل حقيقي.',
+        error: 'Judge0 is not connected. Set JUDGE0_URL in .env.local and real judging will work.',
         missing: ['JUDGE0_URL'],
       },
       { status: 503 }
@@ -24,16 +24,16 @@ export async function POST(request) {
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: 'الطلب مش JSON صالح' }, { status: 400 });
+    return NextResponse.json({ error: 'Request body is not valid JSON' }, { status: 400 });
   }
 
   const { source_code: sourceCode, language_id: languageId, stdin } = body || {};
 
   if (!sourceCode || typeof sourceCode !== 'string') {
-    return NextResponse.json({ error: 'مفيش كود في الطلب' }, { status: 400 });
+    return NextResponse.json({ error: 'No code in the request' }, { status: 400 });
   }
   if (!languageId) {
-    return NextResponse.json({ error: 'مفيش لغة محددة' }, { status: 400 });
+    return NextResponse.json({ error: 'No language selected' }, { status: 400 });
   }
 
   const headers = { 'content-type': 'application/json' };
@@ -59,21 +59,21 @@ export async function POST(request) {
     if (!response.ok) {
       const detail = (await response.text()).slice(0, 400);
       return NextResponse.json(
-        { error: `Judge0 رفض الطلب (${response.status})`, detail },
+        { error: `Judge0 rejected the request (${response.status})`, detail },
         { status: 502 }
       );
     }
 
     const data = await response.json();
     if (!data?.token) {
-      return NextResponse.json({ error: 'Judge0 مرجّعش token' }, { status: 502 });
+      return NextResponse.json({ error: 'Judge0 returned no token' }, { status: 502 });
     }
 
     return NextResponse.json({ token: data.token });
   } catch (error) {
     return NextResponse.json(
       {
-        error: 'مش قادرين نوصل لـJudge0. اتأكد إن السيرفر شغال والـURL صح.',
+        error: 'Cannot reach Judge0. Check that the server is running and the URL is correct.',
         detail: String(error?.message || error),
       },
       { status: 502 }

@@ -1,7 +1,7 @@
 'use client';
 
 import ProblemCard from '@/components/ProblemCard';
-import { IconAlert, IconArrowLeft, IconRefresh, IconSparkles } from '@/components/Icons';
+import { IconAlert, IconArrowRight, IconRefresh, IconSparkles } from '@/components/Icons';
 
 function SkeletonCard() {
   return (
@@ -39,7 +39,7 @@ export default function ProblemList({ problems, loading, error, notice, onRetry 
         <p className="text-sm font-semibold">{error}</p>
         <button type="button" onClick={onRetry} className="btn-ghost px-4 py-2 text-xs">
           <IconRefresh className="h-4 w-4" />
-          جرّب تاني
+          Try again
         </button>
       </div>
     );
@@ -49,14 +49,14 @@ export default function ProblemList({ problems, loading, error, notice, onRetry 
     return (
       <div className="card flex flex-col items-center gap-3 p-12 text-center">
         <IconSparkles className="h-6 w-6 text-gold" />
-        <p className="text-sm font-semibold">مفيش مسائل بالمواصفات دي</p>
+        <p className="text-sm font-semibold">No problems match that set</p>
         <p className="max-w-sm text-xs leading-relaxed text-muted">
-          جرّب مستوى أوسع أو موضوع تاني. المستويات العالية والمواضيع المتقدمة بتتحمّل من
-          Codeforces لما الـAPI يبقى متوصّل.
+          Try a wider level or another topic. Higher levels and advanced topics load from
+          Codeforces once the API is connected.
         </p>
         <button type="button" onClick={onRetry} className="btn-ghost px-4 py-2 text-xs">
           <IconRefresh className="h-4 w-4" />
-          حدّث
+          Refresh
         </button>
       </div>
     );
@@ -65,7 +65,7 @@ export default function ProblemList({ problems, loading, error, notice, onRetry 
   return (
     <div className="space-y-4">
       {notice ? (
-        <div className="flex items-start gap-2 rounded-xl border border-gold/30 bg-gold/10 px-4 py-3 text-xs leading-relaxed text-gold">
+        <div className="flex items-start gap-2 border border-gold/30 bg-gold/10 px-4 py-3 text-xs leading-relaxed text-gold">
           <IconAlert className="mt-0.5 h-4 w-4 shrink-0" />
           <span>{notice}</span>
         </div>
@@ -77,13 +77,13 @@ export default function ProblemList({ problems, loading, error, notice, onRetry 
         ))}
       </div>
 
-      <div className="flex items-center justify-between rounded-xl border border-line/70 bg-panel/40 px-4 py-3 text-xs text-muted">
+      <div className="flex items-center justify-between border border-line/70 bg-panel/40 px-4 py-3 text-xs text-muted">
         <span>
-          {problems.length} مسألة · مرتبة من الأسهل للأصعب
+          {problems.length} problems · easiest first
         </span>
         <span className="flex items-center gap-1 font-semibold text-brand">
-          <IconArrowLeft className="h-3.5 w-3.5" />
-          اختار مسألة وابدأ
+          Pick one and start
+          <IconArrowRight className="h-3.5 w-3.5" />
         </span>
       </div>
     </div>

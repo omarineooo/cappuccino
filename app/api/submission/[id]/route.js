@@ -10,7 +10,7 @@ export async function GET(request, { params }) {
   if (!base) {
     return NextResponse.json(
       {
-        error: 'Judge0 مش متوصّل. حط JUDGE0_URL في .env.local.',
+        error: 'Judge0 is not connected. Set JUDGE0_URL in .env.local.',
         missing: ['JUDGE0_URL'],
       },
       { status: 503 }
@@ -32,7 +32,7 @@ export async function GET(request, { params }) {
     if (!response.ok) {
       const detail = (await response.text()).slice(0, 400);
       return NextResponse.json(
-        { error: `Judge0 رفض الطلب (${response.status})`, detail },
+        { error: `Judge0 rejected the request (${response.status})`, detail },
         { status: 502 }
       );
     }
@@ -56,7 +56,7 @@ export async function GET(request, { params }) {
   } catch (error) {
     return NextResponse.json(
       {
-        error: 'مش قادرين نسأل Judge0 عن النتيجة.',
+        error: 'Cannot ask Judge0 for the result.',
         detail: String(error?.message || error),
       },
       { status: 502 }

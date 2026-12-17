@@ -247,3 +247,19 @@ export function Logo({ className = 'h-9 w-9' }) {
     </span>
   );
 }
+
+export function IconArrowRight(props) {
+  return (
+    <Svg {...props}>
+      <path d="M5 12h14M12 5l7 7-7 7" />
+    </Svg>
+  );
+}
+
+export function IconChevronRight(props) {
+  return (
+    <Svg {...props}>
+      <path d="M9 18l6-6-6-6" />
+    </Svg>
+  );
+}

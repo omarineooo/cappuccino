@@ -1,12 +1,12 @@
 import Link from 'next/link';
-import { IconArrowLeft, IconClock } from '@/components/Icons';
+import { IconArrowRight, IconClock } from '@/components/Icons';
 import { cn, ratingTone } from '@/utils/format';
 
 export default function ProblemCard({ problem }) {
   return (
     <Link
       href={`/problems/${problem.id}`}
-      className="card group flex flex-col gap-4 p-5 transition duration-300 hover:-translate-y-1 hover:border-brand/40 hover:shadow-glow"
+      className="group flex flex-col gap-4 border border-line/70 bg-surface p-5 transition-colors duration-150 hover:border-brand/60"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
@@ -17,7 +17,7 @@ export default function ProblemCard({ problem }) {
         </div>
         <span
           className={cn(
-            'shrink-0 rounded-lg border px-2.5 py-1 font-mono text-xs font-bold',
+            'shrink-0 border px-2.5 py-1 font-mono text-xs font-bold',
             ratingTone(problem.rating)
           )}
         >
@@ -36,11 +36,11 @@ export default function ProblemCard({ problem }) {
       <div className="mt-auto flex items-center justify-between border-t border-line/60 pt-3 text-[11px] text-muted">
         <span className="flex items-center gap-1.5">
           <IconClock className="h-3.5 w-3.5" />
-          {problem.timeLimit || 1} ث · {problem.memoryLimit || 256} ميجا
+          {problem.timeLimit || 1}s · {problem.memoryLimit || 256} MB
         </span>
         <span className="flex items-center gap-1 font-semibold text-brand opacity-0 transition group-hover:opacity-100">
-          حل المسألة
-          <IconArrowLeft className="h-3.5 w-3.5" />
+          Solve
+          <IconArrowRight className="h-3.5 w-3.5" />
         </span>
       </div>
     </Link>

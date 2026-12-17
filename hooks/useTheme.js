@@ -5,17 +5,17 @@ import { useCallback, useEffect, useState } from 'react';
 const STORAGE_KEY = 'icpc-theme';
 
 export default function useTheme() {
-  const [theme, setTheme] = useState('dark');
+  const [theme, setTheme] = useState('light');
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    let saved = 'dark';
+    let saved = 'light';
     try {
-      saved = window.localStorage.getItem(STORAGE_KEY) || 'dark';
+      saved = window.localStorage.getItem(STORAGE_KEY) || 'light';
     } catch {
-      saved = 'dark';
+      saved = 'light';
     }
-    setTheme(saved === 'light' ? 'light' : 'dark');
+    setTheme(saved === 'dark' ? 'dark' : 'light');
     setReady(true);
   }, []);
 

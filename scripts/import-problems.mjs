@@ -55,7 +55,7 @@ async function main() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!supabaseUrl || !serviceKey) {
-    console.error('ناقص NEXT_PUBLIC_SUPABASE_URL أو SUPABASE_SERVICE_ROLE_KEY في .env.local');
+    console.error('Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in .env.local');
     process.exit(1);
   }
 
@@ -63,11 +63,11 @@ async function main() {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-  console.log(`بنجيب مسائل من Codeforces (${args.min}–${args.max})...`);
+  console.log(`Fetching problems from Codeforces (${args.min}–${args.max})...`);
   const response = await fetch('https://codeforces.com/api/problemset.problems');
   const payload = await response.json();
   if (payload.status !== 'OK') {
-    console.error('Codeforces رفض الطلب:', payload.comment);
+    console.error('Codeforces rejected the request:', payload.comment);
     process.exit(1);
   }
 
@@ -83,11 +83,11 @@ async function main() {
   problems = problems.slice(0, args.limit);
 
   if (problems.length === 0) {
-    console.log('مفيش مسائل بالمواصفات دي.');
+    console.log('No problems match that set.');
     return;
   }
 
-  console.log(`هنستورد ${problems.length} مسألة.`);
+  console.log(`Importing ${problems.length} problems.`);
 
   for (const problem of problems) {
     const id = `${problem.contestId}${problem.index}`;
@@ -118,7 +118,7 @@ async function main() {
         }));
         await sleep(1200);
       } catch (error) {
-        console.warn(`  ${id}: فشل جلب النص (${error.message})، هنسجل الميتاداتا بس`);
+        console.warn(`  ${id}: could not fetch the statement (${error.message}), saving metadata only`);
       }
     }
 
@@ -133,16 +133,16 @@ async function main() {
       const { error: testsError } = await supabase
         .from('problem_tests')
         .insert(tests.map((test) => ({ ...test, problem_id: id })));
-      if (testsError) console.warn(`  ${id}: التستات فشلت (${testsError.message})`);
+      if (testsError) console.warn(`  ${id}: tests failed (${testsError.message})`);
     }
 
     console.log(`  ${id} · ${problem.name} · ${problem.rating}`);
   }
 
-  console.log('خلصنا.');
+  console.log('Done.');
 }
 
 main().catch((error) => {
-  console.error('حصلت مشكلة:', error);
+  console.error('Something went wrong:', error);
   process.exit(1);
 });

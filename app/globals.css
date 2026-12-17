@@ -2,33 +2,172 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ===== الخطوط: مستضافة محليًا، مفيش طلبات لـ Google وقت التشغيل ===== */
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/plexarabic-400-ar.woff2) format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC, U+102E0-102FB, U+10E60-10E7E, U+10EC2-10EC7, U+10EC9-10EEE, U+10EF0-10EFF, U+1EE00-1EE03, U+1EE05-1EE1F, U+1EE21-1EE22, U+1EE24, U+1EE27, U+1EE29-1EE32, U+1EE34-1EE37, U+1EE39, U+1EE3B, U+1EE42, U+1EE47, U+1EE49, U+1EE4B, U+1EE4D-1EE4F, U+1EE51-1EE52, U+1EE54, U+1EE57, U+1EE59, U+1EE5B, U+1EE5D, U+1EE5F, U+1EE61-1EE62, U+1EE64, U+1EE67-1EE6A, U+1EE6C-1EE72, U+1EE74-1EE77, U+1EE79-1EE7C, U+1EE7E, U+1EE80-1EE89, U+1EE8B-1EE9B, U+1EEA1-1EEA3, U+1EEA5-1EEA9, U+1EEAB-1EEBB, U+1EEF0-1EEF1;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/plexarabic-400-lat.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(/fonts/plexarabic-500-ar.woff2) format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC, U+102E0-102FB, U+10E60-10E7E, U+10EC2-10EC7, U+10EC9-10EEE, U+10EF0-10EFF, U+1EE00-1EE03, U+1EE05-1EE1F, U+1EE21-1EE22, U+1EE24, U+1EE27, U+1EE29-1EE32, U+1EE34-1EE37, U+1EE39, U+1EE3B, U+1EE42, U+1EE47, U+1EE49, U+1EE4B, U+1EE4D-1EE4F, U+1EE51-1EE52, U+1EE54, U+1EE57, U+1EE59, U+1EE5B, U+1EE5D, U+1EE5F, U+1EE61-1EE62, U+1EE64, U+1EE67-1EE6A, U+1EE6C-1EE72, U+1EE74-1EE77, U+1EE79-1EE7C, U+1EE7E, U+1EE80-1EE89, U+1EE8B-1EE9B, U+1EEA1-1EEA3, U+1EEA5-1EEA9, U+1EEAB-1EEBB, U+1EEF0-1EEF1;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(/fonts/plexarabic-500-lat.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/plexarabic-600-ar.woff2) format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC, U+102E0-102FB, U+10E60-10E7E, U+10EC2-10EC7, U+10EC9-10EEE, U+10EF0-10EFF, U+1EE00-1EE03, U+1EE05-1EE1F, U+1EE21-1EE22, U+1EE24, U+1EE27, U+1EE29-1EE32, U+1EE34-1EE37, U+1EE39, U+1EE3B, U+1EE42, U+1EE47, U+1EE49, U+1EE4B, U+1EE4D-1EE4F, U+1EE51-1EE52, U+1EE54, U+1EE57, U+1EE59, U+1EE5B, U+1EE5D, U+1EE5F, U+1EE61-1EE62, U+1EE64, U+1EE67-1EE6A, U+1EE6C-1EE72, U+1EE74-1EE77, U+1EE79-1EE7C, U+1EE7E, U+1EE80-1EE89, U+1EE8B-1EE9B, U+1EEA1-1EEA3, U+1EEA5-1EEA9, U+1EEAB-1EEBB, U+1EEF0-1EEF1;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/plexarabic-600-lat.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(/fonts/plexarabic-700-ar.woff2) format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC, U+102E0-102FB, U+10E60-10E7E, U+10EC2-10EC7, U+10EC9-10EEE, U+10EF0-10EFF, U+1EE00-1EE03, U+1EE05-1EE1F, U+1EE21-1EE22, U+1EE24, U+1EE27, U+1EE29-1EE32, U+1EE34-1EE37, U+1EE39, U+1EE3B, U+1EE42, U+1EE47, U+1EE49, U+1EE4B, U+1EE4D-1EE4F, U+1EE51-1EE52, U+1EE54, U+1EE57, U+1EE59, U+1EE5B, U+1EE5D, U+1EE5F, U+1EE61-1EE62, U+1EE64, U+1EE67-1EE6A, U+1EE6C-1EE72, U+1EE74-1EE77, U+1EE79-1EE7C, U+1EE7E, U+1EE80-1EE89, U+1EE8B-1EE9B, U+1EEA1-1EEA3, U+1EEA5-1EEA9, U+1EEAB-1EEBB, U+1EEF0-1EEF1;
+}
+@font-face {
+  font-family: 'IBM Plex Sans Arabic';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(/fonts/plexarabic-700-lat.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Amiri';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/amiri-400-ar.woff2) format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC, U+102E0-102FB, U+10E60-10E7E, U+10EC2-10EC7, U+10EC9-10EEE, U+10EF0-10EFF, U+1EE00-1EE03, U+1EE05-1EE1F, U+1EE21-1EE22, U+1EE24, U+1EE27, U+1EE29-1EE32, U+1EE34-1EE37, U+1EE39, U+1EE3B, U+1EE42, U+1EE47, U+1EE49, U+1EE4B, U+1EE4D-1EE4F, U+1EE51-1EE52, U+1EE54, U+1EE57, U+1EE59, U+1EE5B, U+1EE5D, U+1EE5F, U+1EE61-1EE62, U+1EE64, U+1EE67-1EE6A, U+1EE6C-1EE72, U+1EE74-1EE77, U+1EE79-1EE7C, U+1EE7E, U+1EE80-1EE89, U+1EE8B-1EE9B, U+1EEA1-1EEA3, U+1EEA5-1EEA9, U+1EEAB-1EEBB, U+1EEF0-1EEF1;
+}
+@font-face {
+  font-family: 'Amiri';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/amiri-400-lat.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Amiri';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(/fonts/amiri-700-ar.woff2) format('woff2');
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC, U+102E0-102FB, U+10E60-10E7E, U+10EC2-10EC7, U+10EC9-10EEE, U+10EF0-10EFF, U+1EE00-1EE03, U+1EE05-1EE1F, U+1EE21-1EE22, U+1EE24, U+1EE27, U+1EE29-1EE32, U+1EE34-1EE37, U+1EE39, U+1EE3B, U+1EE42, U+1EE47, U+1EE49, U+1EE4B, U+1EE4D-1EE4F, U+1EE51-1EE52, U+1EE54, U+1EE57, U+1EE59, U+1EE5B, U+1EE5D, U+1EE5F, U+1EE61-1EE62, U+1EE64, U+1EE67-1EE6A, U+1EE6C-1EE72, U+1EE74-1EE77, U+1EE79-1EE7C, U+1EE7E, U+1EE80-1EE89, U+1EE8B-1EE9B, U+1EEA1-1EEA3, U+1EEA5-1EEA9, U+1EEAB-1EEBB, U+1EEF0-1EEF1;
+}
+@font-face {
+  font-family: 'Amiri';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url(/fonts/amiri-700-lat.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Jost';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/jost-400-lat.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Jost';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(/fonts/jost-500-lat.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Jost';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url(/fonts/jost-600-lat.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url(/fonts/mono-400-lat.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url(/fonts/mono-500-lat.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ===== الهوية: كريمي / بني / برتقالي ===== */
 :root {
-  --base: 248 249 252;
+  --base: 255 251 239;
   --surface: 255 255 255;
-  --panel: 241 243 249;
-  --line: 224 228 238;
-  --ink: 17 19 28;
-  --muted: 99 105 125;
-  --brand: 91 76 240;
-  --brand2: 8 145 178;
-  --gold: 176 128 20;
-  --good: 16 152 108;
-  --bad: 220 66 92;
+  --panel: 246 238 224;
+  --line: 210 196 176;
+  --ink: 32 30 28;
+  --muted: 94 75 60;
+  --brand: 94 75 60;
+  --brand2: 220 95 62;
+  --gold: 176 122 66;
+  --good: 63 122 85;
+  --bad: 196 48 36;
   color-scheme: light;
 }
 
 .dark {
-  --base: 8 8 14;
-  --surface: 15 16 24;
-  --panel: 21 23 34;
-  --line: 38 41 56;
-  --ink: 236 238 247;
-  --muted: 150 156 176;
-  --brand: 124 108 255;
-  --brand2: 34 211 238;
-  --gold: 243 201 105;
-  --good: 52 211 153;
-  --bad: 251 113 133;
+  --base: 33 23 19;
+  --surface: 42 29 23;
+  --panel: 52 37 30;
+  --line: 82 60 49;
+  --ink: 246 232 215;
+  --muted: 190 168 150;
+  --brand: 217 160 102;
+  --brand2: 220 95 62;
+  --gold: 217 160 102;
+  --good: 122 168 130;
+  --bad: 226 96 80;
   color-scheme: dark;
 }
 
@@ -39,11 +178,19 @@
 
   body {
     @apply bg-page text-ink antialiased;
+    font-size: 15px;
+    line-height: 1.75;
     font-feature-settings: 'kern' 1;
+    letter-spacing: 0;
+  }
+
+  h1, h2, h3, h4 {
+    letter-spacing: -0.005em;
+    line-height: 1.35;
   }
 
   ::selection {
-    background-color: rgb(var(--brand) / 0.3);
+    background-color: rgb(var(--brand2) / 0.28);
   }
 
   ::-webkit-scrollbar {
@@ -57,47 +204,93 @@
 
   ::-webkit-scrollbar-thumb {
     background-color: rgb(var(--line));
-    border-radius: 9999px;
   }
 }
 
 @layer components {
   .container-page {
-    @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8;
+    @apply mx-auto w-full max-w-6xl px-5 sm:px-6 lg:px-8;
   }
 
+  /* سطح مستوي، زاوية قائمة، مفيش ظل */
   .card {
-    @apply rounded-2xl border border-line/80 bg-surface/80 shadow-card backdrop-blur-sm;
+    @apply border border-line/70 bg-surface;
+    border-radius: 0;
   }
 
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-bold text-white shadow-glow transition duration-200 hover:brightness-110 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60;
-    background-image: linear-gradient(135deg, rgb(var(--brand)), rgb(var(--brand2)));
+    @apply inline-flex items-center justify-center gap-2 border border-transparent px-6 py-3 text-sm font-semibold transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50;
+    background-color: rgb(var(--brand));
+    color: rgb(var(--base));
+    border-radius: 0;
+  }
+
+  .btn-primary:hover {
+    background-color: rgb(var(--ink));
+    color: rgb(var(--base));
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-line bg-surface/60 px-5 py-3 text-sm font-semibold text-ink transition duration-200 hover:border-brand/60 hover:bg-surface active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60;
+    @apply inline-flex items-center justify-center gap-2 border bg-transparent px-6 py-3 text-sm font-semibold transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50;
+    border-color: rgb(var(--brand));
+    color: rgb(var(--brand));
+    border-radius: 0;
+  }
+
+  .btn-ghost:hover {
+    background-color: rgb(var(--brand));
+    color: rgb(var(--base));
   }
 
   .chip {
-    @apply inline-flex items-center gap-2 rounded-full border border-line bg-panel/50 px-3.5 py-1.5 text-xs font-semibold text-muted transition duration-200 hover:border-brand/50 hover:text-ink;
+    @apply inline-flex items-center gap-2 border px-4 py-2 text-xs font-semibold transition-colors duration-150;
+    border-color: rgb(var(--line));
+    color: rgb(var(--muted));
+    border-radius: 0;
+    background-color: transparent;
+  }
+
+  .chip:hover {
+    border-color: rgb(var(--brand));
+    color: rgb(var(--ink));
   }
 
   .chip-active {
-    @apply border-transparent text-white shadow-glow hover:text-white;
-    background-image: linear-gradient(135deg, rgb(var(--brand)), rgb(var(--brand2)));
+    background-color: rgb(var(--brand));
+    border-color: rgb(var(--brand));
+    color: rgb(var(--base));
+  }
+
+  .chip-active:hover {
+    background-color: rgb(var(--ink));
+    border-color: rgb(var(--ink));
+    color: rgb(var(--base));
   }
 
   .tag {
-    @apply rounded-md border border-line/70 bg-panel/50 px-2 py-0.5 text-[11px] font-medium text-muted;
+    @apply border border-line/70 px-2 py-0.5 text-[11px] font-medium text-muted;
+    border-radius: 0;
+    background-color: transparent;
   }
 
   .input {
-    @apply w-full rounded-xl border border-line bg-panel/50 px-4 py-3 text-sm text-ink outline-none transition placeholder:text-muted/70 focus:border-brand/70 focus:ring-2 focus:ring-brand/20;
+    @apply w-full border px-4 py-3 text-sm text-ink outline-none transition-colors duration-150;
+    border-color: rgb(var(--line));
+    border-radius: 4px;
+    background-color: rgb(var(--surface));
+  }
+
+  .input::placeholder {
+    color: rgb(var(--muted) / 0.55);
+  }
+
+  .input:focus {
+    border-color: rgb(var(--brand));
   }
 
   .skeleton {
-    @apply animate-shimmer rounded-xl;
+    @apply animate-shimmer;
+    border-radius: 0;
     background-image: linear-gradient(
       90deg,
       rgb(var(--panel) / 0.5),
@@ -109,25 +302,42 @@
 }
 
 @layer utilities {
-  .text-gradient {
-    background-image: linear-gradient(
-      120deg,
-      rgb(var(--brand)),
-      rgb(var(--brand2)) 55%,
-      rgb(var(--gold))
-    );
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+  /* ليبل لاتيني كابيتال بحروف متباعدة — توقيع التصميم */
+  .lbl {
+    font-family: 'Jost', 'IBM Plex Sans Arabic', sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 0.18em;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
   }
 
-  .bg-grid {
-    background-image:
-      linear-gradient(rgb(var(--line) / 0.4) 1px, transparent 1px),
-      linear-gradient(90deg, rgb(var(--line) / 0.4) 1px, transparent 1px);
-    background-size: 56px 56px;
-    -webkit-mask-image: radial-gradient(circle at 50% 0%, black, transparent 72%);
-    mask-image: radial-gradient(circle at 50% 0%, black, transparent 72%);
+  .display {
+    font-family: 'Jost', 'IBM Plex Sans Arabic', sans-serif;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-weight: 600;
+  }
+
+  /* الكلام العادي بخط نسخي زي الـserif في المرجع */
+  .reading {
+    font-family: 'Amiri', 'IBM Plex Sans Arabic', serif;
+    font-size: 1.075rem;
+    line-height: 2;
+    color: rgb(var(--muted));
+  }
+
+  /* Arabic body copy: the AI explanation stays in Arabic, so it gets its own
+     direction and face instead of inheriting the Latin reading style. */
+  .ar {
+    font-family: 'IBM Plex Sans Arabic', 'Amiri', serif;
+    direction: rtl;
+    text-align: right;
+    line-height: 2;
+  }
+
+  .hairline {
+    border-top: 1px solid rgb(var(--line) / 0.7);
   }
 
   .no-scrollbar::-webkit-scrollbar {
@@ -140,10 +350,21 @@
   }
 }
 
-/* CodeMirror لازم ياخد نفس هوية الموقع */
+/* ===== محرر الكود: نفس بنية الإسبريسو ===== */
+.editor-shell {
+  background-color: #211713;
+  border: 1px solid rgba(246, 232, 215, 0.14);
+}
+
 .cm-editor {
   background-color: transparent !important;
-  font-size: 13.5px;
+  font-size: 13px;
+}
+
+.cm-editor .cm-content {
+  font-family: 'JetBrains Mono', Consolas, monospace !important;
+  color: #f6e8d7;
+  caret-color: #d9a066;
 }
 
 .cm-editor.cm-focused {
@@ -152,13 +373,22 @@
 
 .cm-gutters {
   background-color: transparent !important;
-  border-inline-end: 1px solid rgb(var(--line) / 0.7) !important;
-  color: rgb(var(--muted)) !important;
+  border-inline-end: 1px solid rgba(246, 232, 215, 0.12) !important;
+  color: #7c6959 !important;
 }
 
 .cm-scroller {
   font-family: 'JetBrains Mono', Consolas, monospace !important;
   line-height: 1.7 !important;
+}
+
+.cm-activeLine {
+  background-color: rgba(246, 232, 215, 0.05) !important;
+}
+
+.cm-activeLineGutter {
+  background-color: transparent !important;
+  color: #d9a066 !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

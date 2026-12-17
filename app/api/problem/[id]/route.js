@@ -22,7 +22,7 @@ export async function GET(request, { params }) {
 
   const parts = splitProblemId(problemId);
   if (!parts) {
-    return NextResponse.json({ error: 'id المسألة مش صالح' }, { status: 400 });
+    return NextResponse.json({ error: 'Invalid problem id' }, { status: 400 });
   }
 
   try {
@@ -33,7 +33,7 @@ export async function GET(request, { params }) {
 
     if (!statement) {
       return NextResponse.json(
-        { error: 'مش قادرين نقرا نص المسألة من Codeforces' },
+        { error: 'Cannot read the statement from Codeforces' },
         { status: 502 }
       );
     }
@@ -61,7 +61,7 @@ export async function GET(request, { params }) {
   } catch (error) {
     return NextResponse.json(
       {
-        error: 'مش قادرين نجيب نص المسألة من Codeforces دلوقتي.',
+        error: 'Cannot fetch the statement from Codeforces right now.',
         detail: String(error?.message || error),
       },
       { status: 502 }

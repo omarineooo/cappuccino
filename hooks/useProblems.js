@@ -33,7 +33,7 @@ export default function useProblems({ level, topic, count = 5 }) {
         setState((current) => ({
           ...current,
           loading: false,
-          error: 'حصلت مشكلة في تحميل المسائل.',
+          error: 'Could not load the problems.',
         }));
       });
 

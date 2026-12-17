@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {
-  IconArrowLeft,
+  IconArrowRight,
   IconBolt,
   IconChart,
   IconChat,
@@ -8,7 +8,6 @@ import {
   IconCode,
   IconLayers,
   IconSend,
-  IconSparkles,
   IconTarget,
   IconTrophy,
   IconVolume,
@@ -18,162 +17,182 @@ import { MOCK_PROBLEMS } from '@/mock/problems';
 const FEATURES = [
   {
     icon: IconTarget,
-    title: 'اختيار المستوى والموضوع',
-    body: 'بنقرا الـrating والـtags من Codeforces، ونرتّبلك ٥ مسائل من الأسهل للأصعب على مستواك بالظبط.',
+    title: 'Level and topic',
+    body: 'We read the rating and the tags from Codeforces and order five problems, easiest first, at exactly your level.',
   },
   {
     icon: IconBolt,
-    title: 'حكم فوري',
-    body: 'اكتب C++ في المتصفح وابعت. الكود بيتنفّذ في عزل على السيرفر، وبترجعلك Accepted أو Wrong Answer في ثواني.',
+    title: 'Instant verdict',
+    body: 'Write C++ in the browser and submit. The code runs sandboxed on the server and comes back Accepted or Wrong Answer in seconds.',
   },
   {
     icon: IconChat,
-    title: 'شرح عربي ليه الحل غلط',
-    body: 'مش بس إنك غلطت. بتعرف سبب الغلط بالعربي، وإيه الفكرة اللي فاتتك، من غير ما حد يحللك المسألة.',
+    title: 'An Arabic explanation of what broke',
+    body: 'Not just that you were wrong. You get the reason in Arabic, and the idea you missed, without being handed the solution.',
   },
   {
     icon: IconLayers,
-    title: 'الموقع بيسألك عن حلك',
-    body: 'قبل الشرح بيسألك فكرت إزاي. عشان تتعلم من تفكيرك، مش تاخد الحل جاهز.',
+    title: 'The site asks how you thought',
+    body: 'Before it explains, it asks for your approach. So you learn from your own reasoning instead of a ready-made answer.',
   },
   {
     icon: IconChart,
-    title: 'خريطة نقاط الضعف',
-    body: 'كل غلطة بتتسجل بموضوعها، فتطلعلك أنهي topics بتغلط فيها أكتر وتذاكرها الأول.',
+    title: 'A map of your weak spots',
+    body: 'Every mistake is logged with its topic, so you can see which topics you miss most and study those first.',
   },
   {
     icon: IconVolume,
-    title: 'شرح صوتي وبوت تيليجرام',
-    body: 'نفس الشرح تسمعه صوت بالعربي، وكل يوم مسألة تتبعتلك على تيليجرام تفضل ماشي.',
+    title: 'Voice explanations and a Telegram bot',
+    body: 'The same explanation read aloud in Arabic, and one problem a day on Telegram so you keep going.',
   },
 ];
 
 const STEPS = [
   {
-    title: 'اختار مستواك',
-    body: 'مبتدئ ولا متوسط ولا خبير، واختار الموضوع اللي عايز تتمرن عليه.',
+    title: 'Pick your level',
+    body: 'Newbie, intermediate or expert, and the topic you want to practise.',
   },
   {
-    title: 'حل في المتصفح',
-    body: 'محرر كود جوه الصفحة، مفيش تحميل ولا تنصيب. تبعت وتشوف النتيجة.',
+    title: 'Solve in the browser',
+    body: 'A code editor inside the page. Nothing to download, nothing to install. Submit and see the result.',
   },
   {
-    title: 'افهم غلطتك',
-    body: 'شرح عربي بيقولك الغلط فين، والموضوع بيتسجل في خريطة نقاط ضعفك.',
+    title: 'Understand the mistake',
+    body: 'An Arabic explanation of what went wrong, and the topic is logged on your weak-spot map.',
   },
+];
+
+const STATS = [
+  { label: 'Codeforces problems', value: '10K+' },
+  { label: 'Languages', value: '3' },
+  { label: 'Judge time', value: '<3s' },
+  { label: 'Explained in Arabic', value: '100%' },
 ];
 
 export default function HomePage() {
   return (
-    <div className="pb-8">
-      <section className="container-page pt-14 sm:pt-20">
-        <div className="animate-fade-up">
-          <span className="inline-flex items-center gap-2 rounded-full border border-line bg-panel/60 px-4 py-1.5 text-xs font-semibold text-muted">
-            <IconSparkles className="h-3.5 w-3.5 text-gold" />
-            JudgeCraft 2026 · نسخة الديمو
+    <div className="pb-4">
+      {/* ===== hero ===== */}
+      <section className="container-page pt-16 sm:pt-24">
+        <div className="animate-fade-up max-w-3xl">
+          <span className="lbl inline-flex items-center gap-2 text-muted">
+            <span className="inline-block h-1.5 w-1.5 bg-brand2" />
+            JudgeCraft · ICPC practice, organized
           </span>
 
-          <h1 className="mt-6 max-w-3xl text-4xl font-extrabold leading-[1.2] sm:text-5xl lg:text-6xl">
-            اتمرّن على مسائل <span className="text-gradient">ICPC</span>
-            <br />
-            على مقاس مستواك
+          <h1 className="mt-7 text-[2.1rem] font-semibold leading-[1.28] text-ink sm:text-[2.9rem] lg:text-[3.4rem]">
+            Stop scrolling <span className="text-brand2">the archive</span>.
           </h1>
 
-          <p className="mt-5 max-w-2xl text-base leading-relaxed text-muted sm:text-lg">
-            مسائل Codeforces متفلترة بالمستوى والموضوع، محرر كود جوه المتصفح، حكم فوري، وشرح
-            عربي بيقولك غلطت فين. من غير ما تسيب الموقع.
+          <p className="reading mt-7 max-w-xl">
+            Pick your level and a topic. You get five Codeforces problems, easiest first, judged
+            right here in the browser, and every wrong answer comes back with an Arabic
+            explanation of what went wrong.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
+          <div className="mt-9 flex flex-wrap items-center gap-3">
             <Link href="/problems" className="btn-primary">
-              ابدأ التمرين
-              <IconArrowLeft className="h-4 w-4" />
+              Start practicing
+              <IconArrowRight className="h-4 w-4" />
             </Link>
-            <Link href="/login" className="btn-ghost">
-              اعمل حساب
+            <Link href="/problems" className="btn-ghost">
+              See a sample track
             </Link>
           </div>
 
-          <dl className="mt-12 grid grid-cols-2 gap-4 sm:grid-cols-4">
-            {[
-              { label: 'مسألة من Codeforces', value: '10K+' },
-              { label: 'لغة برمجة', value: '3' },
-              { label: 'وقت الحكم', value: '< 3 ث' },
-              { label: 'شرح بالعربي', value: '100%' },
-            ].map((stat) => (
-              <div key={stat.label} className="card px-4 py-4">
-                <dt className="text-[11px] font-medium text-muted">{stat.label}</dt>
-                <dd className="mt-1 font-mono text-xl font-bold text-ink">{stat.value}</dd>
-              </div>
-            ))}
-          </dl>
+          <div className="lbl mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 text-[10px] text-muted">
+            <span>No setup</span>
+            <span className="inline-block h-1 w-1 bg-line" />
+            <span>C++17 · Python 3 · JavaScript</span>
+            <span className="inline-block h-1 w-1 bg-line" />
+            <span>Judge0 in the browser</span>
+          </div>
         </div>
+
+        <dl className="mt-16 grid grid-cols-2 gap-x-6 gap-y-8 border-t border-line/70 pt-8 sm:grid-cols-4">
+          {STATS.map((stat) => (
+            <div key={stat.label}>
+              <dd className="display text-3xl text-ink sm:text-4xl">{stat.value}</dd>
+              <dt className="mt-2 text-[12px] text-muted">{stat.label}</dt>
+            </div>
+          ))}
+        </dl>
       </section>
 
-      <section className="container-page mt-20">
-        <div className="flex items-end justify-between gap-4">
+      {/* ===== features ===== */}
+      <section className="container-page mt-24">
+        <div className="flex flex-wrap items-end justify-between gap-6">
           <div>
-            <h2 className="text-2xl font-extrabold sm:text-3xl">إيه اللي جوه الموقع</h2>
-            <p className="mt-2 max-w-xl text-sm text-muted">
-              كل حاجة الطالب محتاجها عشان يذاكر لوحده، في مكان واحد.
-            </p>
+            <span className="lbl text-brand2">What is inside</span>
+            <h2 className="mt-4 text-2xl font-semibold text-ink sm:text-[1.9rem]">
+              Everything a student needs, in one place
+            </h2>
           </div>
+          <p className="reading max-w-sm text-[0.95rem]">
+            From picking your level to understanding the mistake, without leaving the page.
+          </p>
         </div>
 
-        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-12 grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map(({ icon: Icon, title, body }, index) => (
             <article
               key={title}
-              className="card group p-6 transition duration-300 hover:-translate-y-1 hover:border-brand/40"
+              className="animate-fade-up border-t border-line/70 pt-6"
               style={{ animationDelay: `${index * 60}ms` }}
             >
-              <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-panel/60 text-brand transition group-hover:border-brand/50 group-hover:text-brand2">
-                <Icon className="h-5 w-5" />
-              </span>
-              <h3 className="mt-4 text-base font-bold">{title}</h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted">{body}</p>
+              <Icon className="h-5 w-5 text-brand2" />
+              <h3 className="mt-4 text-[15px] font-semibold text-ink">{title}</h3>
+              <p className="reading mt-2 text-[0.95rem]">{body}</p>
             </article>
           ))}
         </div>
       </section>
 
-      <section className="container-page mt-20">
-        <div className="card overflow-hidden p-6 sm:p-10">
-          <div className="flex flex-wrap items-center gap-3">
-            <IconTrophy className="h-5 w-5 text-gold" />
-            <h2 className="text-xl font-extrabold sm:text-2xl">بيشتغل إزاي</h2>
+      {/* ===== how it works ===== */}
+      <section id="how" className="container-page mt-24 scroll-mt-24">
+        <div className="grid gap-10 border-t border-line/70 pt-10 lg:grid-cols-[0.9fr_1.1fr]">
+          <div>
+            <span className="lbl text-brand2">How it works</span>
+            <h2 className="mt-4 text-2xl font-semibold text-ink sm:text-[1.9rem]">
+              Three steps, one problem at a time
+            </h2>
+            <p className="reading mt-4 max-w-sm text-[0.95rem]">
+              No archive to dig through. Pick, solve, understand, and the site remembers your
+              mistakes so it can choose the next set.
+            </p>
           </div>
 
-          <ol className="mt-8 grid gap-6 sm:grid-cols-3">
+          <ol className="grid gap-8 sm:grid-cols-3">
             {STEPS.map((step, index) => (
-              <li key={step.title} className="relative">
-                <span className="flex h-9 w-9 items-center justify-center rounded-full border border-line bg-panel/70 font-mono text-sm font-bold text-brand">
-                  {index + 1}
+              <li key={step.title} className="border-t border-line/70 pt-5">
+                <span className="display text-2xl text-brand2">
+                  {String(index + 1).padStart(2, '0')}
                 </span>
-                <h3 className="mt-3 text-sm font-bold">{step.title}</h3>
-                <p className="mt-1.5 text-sm leading-relaxed text-muted">{step.body}</p>
+                <h3 className="mt-3 text-[15px] font-semibold text-ink">{step.title}</h3>
+                <p className="reading mt-2 text-[0.95rem]">{step.body}</p>
               </li>
             ))}
           </ol>
         </div>
       </section>
 
-      <section className="container-page mt-20">
-        <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-          <div className="card p-6 sm:p-8">
-            <div className="flex items-center gap-2 text-xs font-semibold text-muted">
+      {/* ===== problems + telegram ===== */}
+      <section className="container-page mt-24">
+        <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
+          <div className="border border-line/70 bg-surface p-6 sm:p-8">
+            <div className="flex items-center gap-2">
               <IconCode className="h-4 w-4 text-brand2" />
-              مسائل جاهزة دلوقتي
+              <span className="lbl text-muted">Ready right now</span>
             </div>
-            <ul className="mt-4 divide-y divide-line/70">
+            <ul className="mt-5 divide-y divide-line/60">
               {MOCK_PROBLEMS.slice(0, 5).map((problem) => (
                 <li key={problem.id}>
                   <Link
                     href={`/problems/${problem.id}`}
-                    className="flex items-center justify-between gap-3 py-3 transition hover:text-brand"
+                    className="group flex items-center justify-between gap-3 py-3.5 transition-colors duration-150 hover:text-brand2"
                   >
                     <span className="flex items-center gap-3">
-                      <span className="font-mono text-xs text-muted">{problem.id}</span>
+                      <span className="font-mono text-[11px] text-muted">{problem.id}</span>
                       <span className="text-sm font-semibold">{problem.name}</span>
                     </span>
                     <span className="font-mono text-xs text-gold">{problem.rating}</span>
@@ -183,29 +202,30 @@ export default function HomePage() {
             </ul>
             <Link
               href="/problems"
-              className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-brand hover:text-brand2"
+              className="mt-6 inline-flex items-center gap-2 text-[13px] font-semibold text-ink transition-colors duration-150 hover:text-brand2"
             >
-              كل المسائل
-              <IconArrowLeft className="h-4 w-4" />
+              All problems
+              <IconArrowRight className="h-4 w-4" />
             </Link>
           </div>
 
-          <div className="card flex flex-col justify-between gap-6 p-6 sm:p-8">
+          <div className="flex flex-col justify-between gap-6 border border-line/70 bg-panel p-6 sm:p-8">
             <div>
-              <div className="flex items-center gap-2 text-xs font-semibold text-muted">
+              <div className="flex items-center gap-2">
                 <IconSend className="h-4 w-4 text-brand2" />
-                مسألة كل يوم
+                <span className="lbl text-muted">One problem a day</span>
               </div>
-              <h3 className="mt-3 text-lg font-extrabold">
-                بوت تيليجرام بيبعتلك مسألة على مستواك
+              <h3 className="mt-4 text-lg font-semibold text-ink">
+                A Telegram bot that sends a problem at your level
               </h3>
-              <p className="mt-2 text-sm leading-relaxed text-muted">
-                تفضل ماشي حتى لو مش فاتح الموقع. المسألة بتوصل على تيليجرام، وبتحلها من هنا.
+              <p className="reading mt-3 text-[0.95rem]">
+                Keep going even when the site is closed. The problem arrives on Telegram, and you
+                solve it here.
               </p>
             </div>
 
-            <ul className="space-y-2 text-sm text-muted">
-              {['حل في المتصفح', 'حكم فوري على الكود', 'شرح عربي للغلط'].map((item) => (
+            <ul className="space-y-2.5 text-[13px] text-muted">
+              {['Solve in the browser', 'Instant verdict on your code', 'An Arabic explanation of the mistake'].map((item) => (
                 <li key={item} className="flex items-center gap-2">
                   <IconCheck className="h-4 w-4 text-good" />
                   {item}
@@ -216,21 +236,34 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section className="container-page mt-20">
-        <div className="relative overflow-hidden rounded-3xl border border-line/80 bg-surface/70 px-6 py-12 text-center sm:px-12">
-          <div className="absolute inset-x-0 -top-24 mx-auto h-48 w-48 rounded-full bg-brand/30 blur-[90px]" />
-          <h2 className="relative text-2xl font-extrabold sm:text-3xl">
-            جاهز تبدأ أول مسألة؟
-          </h2>
-          <p className="relative mx-auto mt-3 max-w-lg text-sm text-muted">
-            اختار مستواك وموضوعك، وخد أول ٥ مسائل في أقل من دقيقة.
-          </p>
-          <Link href="/problems" className="btn-primary relative mt-7">
-            ابدأ دلوقتي
-            <IconArrowLeft className="h-4 w-4" />
-          </Link>
+      {/* ===== orange band ===== */}
+      <section className="container-page mt-24">
+        <div className="-mx-5 bg-brand2 px-5 py-14 sm:-mx-6 sm:px-10 lg:-mx-8 lg:px-14">
+          <div className="flex flex-wrap items-end justify-between gap-8">
+            <div className="max-w-xl">
+              <span className="lbl text-white/75">Ready to start?</span>
+              <h2 className="mt-4 text-2xl font-semibold text-white sm:text-[2rem]">
+                Your first five problems, in under a minute
+              </h2>
+              <p className="reading mt-4 text-white/90">
+                Pick your level and a topic, and the set is already chosen for you.
+              </p>
+            </div>
+            <Link
+              href="/problems"
+              className="inline-flex items-center justify-center gap-2 border border-white/70 px-6 py-3 text-sm font-semibold text-white transition-colors duration-150 hover:bg-white hover:text-brand2"
+            >
+              Start now
+              <IconArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
         </div>
       </section>
+
+      <div className="container-page mt-16 flex items-center gap-2 text-[11px] text-muted">
+        <IconTrophy className="h-3.5 w-3.5 text-gold" />
+        <span className="lbl">JudgeCraft · demo build · 2026</span>
+      </div>
     </div>
   );
 }

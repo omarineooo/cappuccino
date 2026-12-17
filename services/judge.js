@@ -33,12 +33,12 @@ async function pollSubmission(token) {
       return data.result;
     }
     if (response.status === 503) {
-      return { error: data.error || 'Judge0 مش متوصّل' };
+      return { error: data.error || 'Judge0 is not connected' };
     }
     await sleep(POLL_INTERVAL_MS);
   }
 
-  return { error: 'الحكم واخد وقت أطول من المتوقع. جرّب تاني.' };
+  return { error: 'The verdict is taking longer than expected. Try again.' };
 }
 
 /**
@@ -52,7 +52,7 @@ export async function runSubmission({ problem, code, language }) {
     return {
       mode: 'error',
       verdict: 'runtime_error',
-      notice: 'المسألة دي ملهاش tests محفوظة، اربطها بـSupabase أو جرّب مسألة تانية.',
+      notice: 'This problem has no saved tests. Connect Supabase or try another problem.',
       tests: [],
     };
   }
@@ -61,7 +61,7 @@ export async function runSubmission({ problem, code, language }) {
     return {
       mode: 'error',
       verdict: 'compilation_error',
-      notice: 'اكتب كود الأول.',
+      notice: 'Write some code first.',
       tests: [],
     };
   }
@@ -83,13 +83,13 @@ export async function runSubmission({ problem, code, language }) {
 
     if (!created.ok) {
       if (created.status === 503) {
-        demoNotice = created.data.error || 'Judge0 مش متوصّل، ده وضع الديمو.';
+        demoNotice = created.data.error || 'Judge0 is not connected, this is demo mode.';
         break;
       }
       return {
         mode: 'error',
         verdict: 'runtime_error',
-        notice: created.data.error || 'السيرفر رفض الطلب',
+        notice: created.data.error || 'The server rejected the request',
         tests: results,
       };
     }
@@ -149,7 +149,7 @@ export async function runSubmission({ problem, code, language }) {
   };
 }
 
-/** بيطلب شرح عربي للغلط من الـAI. */
+/** Asks the AI for an Arabic explanation of the mistake. */
 export async function requestExplanation({ problem, code, language, verdict, approach }) {
   const response = await fetch('/api/explain', {
     method: 'POST',
@@ -171,7 +171,7 @@ export async function requestExplanation({ problem, code, language, verdict, app
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    return { ok: false, error: data.error || 'مش قادر أجيب الشرح دلوقتي.' };
+    return { ok: false, error: data.error || 'Could not get the explanation right now.' };
   }
   return { ok: true, explanation: data.explanation, model: data.model };
 }

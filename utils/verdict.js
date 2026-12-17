@@ -1,13 +1,13 @@
-// تحويل أرقام Judge0 لحكم مفهوم، ومقارنة الناتج بالمتوقع.
+// Map Judge0 status ids to a verdict, and compare output with the expected one.
 
 export const VERDICTS = {
-  accepted: { label: 'Accepted', labelAr: 'صح', tone: 'good' },
-  wrong_answer: { label: 'Wrong Answer', labelAr: 'إجابة غلط', tone: 'bad' },
-  tle: { label: 'Time Limit Exceeded', labelAr: 'تجاوز الوقت', tone: 'warn' },
-  compilation_error: { label: 'Compilation Error', labelAr: 'خطأ في الترجمة', tone: 'bad' },
-  runtime_error: { label: 'Runtime Error', labelAr: 'خطأ وقت التشغيل', tone: 'bad' },
-  pending: { label: 'Pending', labelAr: 'في الطابور', tone: 'muted' },
-  demo: { label: 'Demo', labelAr: 'ديمو', tone: 'muted' },
+  accepted: { label: 'Accepted', tone: 'good' },
+  wrong_answer: { label: 'Wrong Answer', tone: 'bad' },
+  tle: { label: 'Time Limit Exceeded', tone: 'warn' },
+  compilation_error: { label: 'Compilation Error', tone: 'bad' },
+  runtime_error: { label: 'Runtime Error', tone: 'bad' },
+  pending: { label: 'Pending', tone: 'muted' },
+  demo: { label: 'Demo', tone: 'muted' },
 };
 
 const STATUS_MAP = {
@@ -35,7 +35,7 @@ export function getVerdictMeta(verdict) {
   return VERDICTS[verdict] || VERDICTS.pending;
 }
 
-/** توحيد الناتج: نشيل المسافات الزايدة في آخر السطر ونوحّد نهايات السطور. */
+/** Normalise output: trim trailing spaces per line and unify line endings. */
 export function normalizeOutput(value) {
   return String(value ?? '')
     .replace(/\r\n/g, '\n')

@@ -19,10 +19,10 @@ async function loadProblems() {
     headers: { accept: 'application/json' },
   });
 
-  if (!response.ok) throw new Error(`Codeforces رجّع ${response.status}`);
+  if (!response.ok) throw new Error(`Codeforces returned ${response.status}`);
 
   const payload = await response.json();
-  if (payload.status !== 'OK') throw new Error(payload.comment || 'Codeforces رفض الطلب');
+  if (payload.status !== 'OK') throw new Error(payload.comment || 'Codeforces rejected the request');
 
   const problems = (payload.result?.problems || [])
     .filter((problem) => problem.contestId && problem.index)
@@ -55,7 +55,7 @@ export async function GET(request) {
       const wanted = String(id).toUpperCase();
       const problem = all.find((item) => item.id.toUpperCase() === wanted);
       if (!problem) {
-        return NextResponse.json({ error: 'المسألة مش موجودة على Codeforces' }, { status: 404 });
+        return NextResponse.json({ error: 'Problem not found on Codeforces' }, { status: 404 });
       }
       return NextResponse.json({ problem, source: 'codeforces' });
     }
@@ -69,7 +69,7 @@ export async function GET(request) {
 
     if (filtered.length === 0) {
       return NextResponse.json(
-        { error: 'مفيش مسائل بالمواصفات دي على Codeforces' },
+        { error: 'No problems on Codeforces match that set' },
         { status: 404 }
       );
     }
@@ -90,7 +90,7 @@ export async function GET(request) {
   } catch (error) {
     return NextResponse.json(
       {
-        error: 'مش قادرين نجيب مسائل من Codeforces دلوقتي. جرّب تاني بعد شوية.',
+        error: 'Cannot fetch problems from Codeforces right now. Try again shortly.',
         detail: String(error?.message || error),
       },
       { status: 502 }

@@ -1,9 +1,9 @@
-/** دمج كلاسات بشرط، بدل مكتبة زيادة. */
+/** Join classes conditionally, instead of pulling in another library. */
 export function cn(...classes) {
   return classes.filter(Boolean).join(' ');
 }
 
-/** لون تقييم المسألة، من الرمادي للمبتدئ للأحمر للخبير. */
+/** Rating colour, from grey for newbie to red for expert. */
 export function ratingTone(rating) {
   if (!rating) return 'border-line text-muted';
   if (rating < 1200) return 'border-slate-400/40 text-slate-300';
@@ -14,28 +14,27 @@ export function ratingTone(rating) {
   return 'border-rose-400/40 text-rose-300';
 }
 
-/** أرقام عربية مختصرة للعرض. */
 export function formatNumber(value) {
   if (value === null || value === undefined || value === '') return '—';
-  return new Intl.NumberFormat('ar-EG').format(value);
+  return new Intl.NumberFormat('en-US').format(value);
 }
 
 export function formatSeconds(value) {
   if (value === null || value === undefined) return '—';
-  return `${value} ث`;
+  return `${value}s`;
 }
 
 export function formatDate(value) {
   if (!value) return '—';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('ar-EG', {
+  return new Intl.DateTimeFormat('en-US', {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(date);
 }
 
-/** نسبة مئوية آمنة من غير قسمة على صفر. */
+/** Safe percentage, no division by zero. */
 export function percent(part, total) {
   if (!total) return 0;
   return Math.round((part / total) * 100);

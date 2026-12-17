@@ -20,7 +20,7 @@ function isRateLimited(ip) {
 
 function clip(value, limit) {
   const text = String(value || '');
-  return text.length > limit ? `${text.slice(0, limit)}\n...(اتقص)` : text;
+  return text.length > limit ? `${text.slice(0, limit)}\n...(truncated)` : text;
 }
 
 const SYSTEM_PROMPT = `انت مدرّب ICPC مصري بتشرح لطلبة جامعات بالعربي المصري البسيط.
@@ -37,7 +37,7 @@ export async function POST(request) {
     return NextResponse.json(
       {
         error:
-          'الشرح محتاج مفتاح AI. حط AI_API_KEY و AI_MODEL و AI_API_URL في .env.local وشغّل السيرفر تاني.',
+          'The explanation needs an AI key. Set AI_API_KEY, AI_MODEL and AI_API_URL in .env.local and restart the server.',
         missing: ['AI_API_KEY'],
       },
       { status: 503 }
@@ -51,7 +51,7 @@ export async function POST(request) {
 
   if (isRateLimited(ip)) {
     return NextResponse.json(
-      { error: 'كترت طلبات الشرح. استنى دقيقة وجرّب تاني.' },
+      { error: 'Too many explanation requests. Wait a minute and try again.' },
       { status: 429 }
     );
   }
@@ -60,12 +60,12 @@ export async function POST(request) {
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: 'الطلب مش JSON صالح' }, { status: 400 });
+    return NextResponse.json({ error: 'Request body is not valid JSON' }, { status: 400 });
   }
 
   const { problem, code, language, verdict, approach } = body || {};
   if (!problem?.name || !code) {
-    return NextResponse.json({ error: 'ناقص بيانات المسألة أو الكود' }, { status: 400 });
+    return NextResponse.json({ error: 'Problem data or code is missing' }, { status: 400 });
   }
 
   const baseUrl = (process.env.AI_API_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
@@ -105,7 +105,7 @@ export async function POST(request) {
     if (!response.ok) {
       const detail = (await response.text()).slice(0, 300);
       return NextResponse.json(
-        { error: `مزود الـAI رفض الطلب (${response.status})`, detail },
+        { error: `The AI provider rejected the request (${response.status})`, detail },
         { status: 502 }
       );
     }
@@ -114,14 +114,14 @@ export async function POST(request) {
     const explanation = data?.choices?.[0]?.message?.content?.trim();
 
     if (!explanation) {
-      return NextResponse.json({ error: 'الـAI مرجّعش شرح' }, { status: 502 });
+      return NextResponse.json({ error: 'The AI returned no explanation' }, { status: 502 });
     }
 
     return NextResponse.json({ explanation, model });
   } catch (error) {
     return NextResponse.json(
       {
-        error: 'مش قادرين نوصل لمزود الـAI. راجع AI_API_URL والمفتاح.',
+        error: 'Cannot reach the AI provider. Check AI_API_URL and the key.',
         detail: String(error?.message || error),
       },
       { status: 502 }

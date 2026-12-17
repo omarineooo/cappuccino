@@ -39,7 +39,7 @@ export default function VerdictBadge({ verdict, label, time, memory, passedCount
     <div className={cn('flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3', tone)}>
       <span className="flex items-center gap-2 text-sm font-bold">
         <Icon className={cn('h-4 w-4', pending && 'animate-spin')} />
-        {label || meta.labelAr} · {meta.label}
+        {label || meta.label}
       </span>
 
       {typeof passedCount === 'number' && typeof totalCount === 'number' ? (

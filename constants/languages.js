@@ -1,4 +1,4 @@
-// judge0Id هو رقم اللغة في Judge0. لو غيّرت السيرفر راجع الأرقام عندهم.
+// judge0Id is the language id in Judge0. Recheck the numbers if the server changes.
 export const LANGUAGES = [
   {
     id: 'cpp',
@@ -12,7 +12,7 @@ int main() {
     ios::sync_with_stdio(false);
     cin.tie(nullptr);
 
-    // اقرأ الـinput هنا
+    // read the input here
 
     return 0;
 }
@@ -27,7 +27,7 @@ int main() {
 
 def solve():
     data = sys.stdin.read().split()
-    # اكتب حلك هنا
+    # write your solution here
     print()
 
 if __name__ == "__main__":
@@ -41,7 +41,7 @@ if __name__ == "__main__":
     codeMirrorName: 'javascript',
     starter: `const data = require('fs').readFileSync(0, 'utf8').trim().split(/\\s+/);
 
-// اكتب حلك هنا
+// write your solution here
 
 console.log();
 `,

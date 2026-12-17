@@ -10,9 +10,9 @@ import { DEFAULT_TOPIC } from '@/constants/topics';
 import { IconRefresh, IconSparkles } from '@/components/Icons';
 
 const SOURCE_LABEL = {
-  local: 'مسائل الموقع · نص وتستات جاهزة',
-  codeforces: 'مسائل مباشرة من Codeforces',
-  mock: 'وضع تجريبي',
+  local: 'Site problems · statement and tests ready',
+  codeforces: 'Live problems from Codeforces',
+  mock: 'Demo mode',
 };
 
 export default function ProblemsPage() {
@@ -28,20 +28,19 @@ export default function ProblemsPage() {
     <div className="container-page py-10">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <span className="inline-flex items-center gap-2 rounded-full border border-line bg-panel/60 px-3 py-1 text-[11px] font-semibold text-muted">
+          <span className="inline-flex items-center gap-2 border border-line px-3 py-1.5 text-[11px] font-semibold text-muted">
             <IconSparkles className="h-3 w-3 text-gold" />
-            {SOURCE_LABEL[source] || 'بنجهّز المسائل'}
+            {SOURCE_LABEL[source] || 'Loading the set'}
           </span>
-          <h1 className="mt-3 text-2xl font-extrabold sm:text-3xl">اختار مستواك وابدأ</h1>
-          <p className="mt-2 max-w-xl text-sm text-muted">
-            بنجيبلك ٥ مسائل على مستواك، مرتبة من الأسهل للأصعب، ومفلترة على الموضوع اللي
-            تختاره.
+          <h1 className="mt-4 text-2xl font-semibold sm:text-[1.9rem]">Pick your level and start</h1>
+          <p className="reading mt-3 max-w-xl text-[0.95rem]">
+            Five problems at your level, easiest first, filtered to the topic you choose.
           </p>
         </div>
 
         <button type="button" onClick={reload} className="btn-ghost px-4 py-2 text-xs">
           <IconRefresh className="h-4 w-4" />
-          مسائل تانية
+          Another set
         </button>
       </header>
 

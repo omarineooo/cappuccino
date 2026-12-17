@@ -9,7 +9,7 @@ export default function TopicPicker({ value, onChange }) {
     <div>
       <div className="flex items-center gap-2 text-xs font-semibold text-muted">
         <IconFilter className="h-4 w-4 text-brand2" />
-        الموضوع
+        Topic
       </div>
       <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible">
         {TOPICS.map((topic) => {
