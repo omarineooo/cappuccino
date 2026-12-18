@@ -1,0 +1,150 @@
+@import "tailwindcss";
+
+/* ------------------------------------------------------------------
+   Cappuccino design tokens — source of truth: docs/brand.md
+   ------------------------------------------------------------------ */
+@theme {
+  --color-night: #1e1714;
+  --color-night-2: #2a201b;
+  --color-night-3: #3a2c25;
+  --color-espresso: #35251f;
+  --color-espresso-hover: #4a3429;
+  --color-mocha: #8b5e3c;
+  --color-cappuccino: #b98a65;
+  --color-caramel: #d5aa83;
+  --color-crema: #f5efe6;
+  --color-crema-2: #ece3d6;
+  --color-muted: #6b5a4e;
+  --color-muted-dark: #b8a797;
+
+  --color-ok: #2f6b45;
+  --color-bad: #a8322a;
+  --color-warn: #8a5a12;
+  --color-info: #2f5d7c;
+  --color-ok-dark: #6fbf8b;
+  --color-bad-dark: #e58a80;
+  --color-warn-dark: #e3b465;
+  --color-info-dark: #86b4d4;
+
+  --font-sans: var(--font-jakarta), var(--font-plex-ar), ui-sans-serif, system-ui, sans-serif;
+  --font-arabic: var(--font-plex-ar), var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+
+  --radius-card: 14px;
+  --radius-btn: 10px;
+
+  --shadow-soft: 0 2px 12px rgb(53 37 31 / 0.08);
+  --shadow-lift: 0 12px 32px -12px rgb(53 37 31 / 0.28);
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root {
+  color-scheme: light;
+  --header-h: 64px;
+}
+
+html {
+  scrollbar-gutter: stable;
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: auto;
+}
+
+body {
+  background: var(--color-crema);
+  color: var(--color-espresso);
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01", "cv11";
+  text-rendering: optimizeLegibility;
+}
+
+html[lang="ar"] body {
+  font-family: var(--font-arabic);
+}
+
+/* Display type: tight, heavy, from the logo's rounded geometry */
+.display {
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 0.98;
+}
+html[lang="ar"] .display {
+  letter-spacing: 0;
+  line-height: 1.2;
+}
+
+/* Code is always LTR, even inside Arabic layouts */
+code,
+pre,
+.code {
+  font-family: var(--font-mono);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+::selection {
+  background: var(--color-caramel);
+  color: var(--color-espresso);
+}
+
+/* Visible keyboard focus everywhere */
+:focus-visible {
+  outline: 2px solid var(--color-caramel);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* Hide scrollbars on horizontal chip rows only */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Grain overlay used on dark surfaces (pure CSS, no image request) */
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.06;
+  background-image: radial-gradient(rgb(245 239 230 / 0.6) 0.6px, transparent 0.6px);
+  background-size: 3px 3px;
+  mix-blend-mode: overlay;
+}
+
+/* Prevent text selection while a proctored test is running */
+.proctored {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* CodeMirror theme overrides */
+.cm-editor {
+  height: 100%;
+  font-size: 14px;
+}
+.cm-editor.cm-focused {
+  outline: none !important;
+}
+.cm-scroller {
+  font-family: var(--font-mono) !important;
+  line-height: 1.65 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Landing: the section after the pinned hero overlaps it by exactly one hero height */
+html[data-hero-pinned] #after-hero {
+  margin-top: calc(-1 * var(--hero-h, max(100svh, 620px)));
+}
