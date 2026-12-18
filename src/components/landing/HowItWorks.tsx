@@ -68,7 +68,7 @@ export function HowItWorks() {
     </div>,
     <div key="c" className="flex flex-col items-start gap-2">
       <VerdictBadge verdict="wrong_answer" failedTest={9} />
-      <span className="rounded-lg bg-white px-3 py-2 text-sm shadow-[var(--shadow-soft)]">
+      <span className="rounded-lg bg-white px-3 py-2 text-sm shadow-[var(--shadow-soft)]" dir="ltr">
         <code className="text-mocha">int</code> → <code className="text-ok">long long</code>
       </span>
     </div>,

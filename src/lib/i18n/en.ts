@@ -17,6 +17,9 @@ const en = {
     language: "العربية",
     streak: "day streak",
     skip: "Skip to content",
+    home: "Cappuccino home",
+    mainNav: "Main",
+    appNav: "App",
   },
   hero: {
     title: "Solve the right problem next",
@@ -105,9 +108,8 @@ const en = {
   },
   footer: {
     about: "Cappuccino helps Arab students practice for ICPC, one problem at a time.",
-    credit: "Problem archive based on Codeforces, via the open-r1/codeforces dataset.",
+    credit: "Problem archive based on Codeforces, via the dataset",
     product: "Product",
-    rights: "Built for the hackathon",
   },
   auth: {
     signInTitle: "Welcome back",

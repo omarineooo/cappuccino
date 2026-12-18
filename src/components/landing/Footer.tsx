@@ -14,9 +14,10 @@ export function Footer() {
           <p className="mt-4 max-w-[42ch] text-muted">{d.footer.about}</p>
           <p className="mt-6 max-w-[52ch] text-xs text-muted">
             {d.footer.credit}{" "}
-            <a className="underline decoration-cappuccino underline-offset-2 hover:text-espresso" href="https://huggingface.co/datasets/open-r1/codeforces" target="_blank" rel="noreferrer">
+            <a className="underline decoration-cappuccino underline-offset-2 hover:text-espresso" href="https://huggingface.co/datasets/open-r1/codeforces" target="_blank" rel="noreferrer" dir="ltr">
               open-r1/codeforces
             </a>
+            .
           </p>
         </div>
         <nav aria-label={d.footer.product} className="md:justify-self-end">
@@ -30,7 +31,7 @@ export function Footer() {
         </nav>
       </div>
       <div className="border-t border-espresso/8">
-        <p className="mx-auto max-w-7xl px-5 py-5 text-xs text-muted sm:px-8">© 2026 Cappuccino. {d.footer.rights}.</p>
+        <p className="mx-auto max-w-7xl px-5 py-5 text-xs text-muted sm:px-8">© 2026 Cappuccino</p>
       </div>
     </footer>
   );

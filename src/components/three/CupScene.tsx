@@ -1,21 +1,19 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { ContactShadows, Environment, Lightformer } from "@react-three/drei";
 import { useMemo, useRef } from "react";
 import * as THREE from "three";
 
 /**
  * The hero scene: the Cappuccino mark in 3D.
- * A glazed cup between two code brackets, a swirling crema shader and rising steam.
+ * A porcelain cup on its saucer between two glazed code brackets, a poured rosetta and rising steam.
+ * It keeps a slow idle motion at all times; reduced motion only drops the pointer parallax.
  * `progress` (0 → 1) is written by the scroll timeline and drives the camera dive.
  */
 
 export type ProgressRef = { current: number };
 
-const CREMA = new THREE.Color("#f5efe6");
-const CARAMEL = new THREE.Color("#d5aa83");
-const CAPPUCCINO = new THREE.Color("#b98a65");
-const MOCHA = new THREE.Color("#8b5e3c");
 
 /* ----------------------------- Crema shader ----------------------------- */
 
@@ -27,14 +25,15 @@ const cremaVertex = /* glsl */ `
   }
 `;
 
+// A poured rosetta on a tiger-striped crema, with micro-foam and a soft gloss.
 const cremaFragment = /* glsl */ `
   precision highp float;
   varying vec2 vUv;
   uniform float uTime;
+  uniform vec3 uMilk;
   uniform vec3 uCrema;
-  uniform vec3 uCaramel;
-  uniform vec3 uCappuccino;
-  uniform vec3 uMocha;
+  uniform vec3 uDeep;
+  uniform vec3 uEdge;
 
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float noise(vec2 p) {
@@ -45,30 +44,47 @@ const cremaFragment = /* glsl */ `
   }
   float fbm(vec2 p) {
     float v = 0.0, a = 0.5;
-    for (int i = 0; i < 4; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; }
+    for (int i = 0; i < 5; i++) { v += a * noise(p); p *= 2.07; a *= 0.5; }
     return v;
   }
 
   void main() {
     vec2 p = vUv * 2.0 - 1.0;
     float r = length(p);
-    float a = atan(p.y, p.x);
 
-    // Slow spiral swirl, like milk folded into espresso
-    float swirl = a + uTime * 0.18 + r * 3.2;
-    vec2 q = vec2(cos(swirl), sin(swirl)) * r * 2.4;
-    float n = fbm(q + uTime * 0.04);
+    // The foam drifts very slowly, like a freshly poured cup settling
+    float ang = uTime * 0.05;
+    mat2 rot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));
+    vec2 q = rot * p;
+    float flow = fbm(q * 3.0 + vec2(uTime * 0.03, -uTime * 0.02));
+    q += (flow - 0.5) * 0.06;
 
-    // Rosetta-like rings, bent by the noise
-    float rings = sin(r * 10.0 - uTime * 0.45 + n * 6.0 + sin(a * 2.0 + uTime * 0.2) * 0.8) * 0.5 + 0.5;
-    float art = smoothstep(0.7, 0.95, rings) * (1.0 - smoothstep(0.5, 0.86, r));
+    // Crema: darker at the wall, golden toward the middle, with tiger flecks
+    vec3 col = mix(uCrema, uDeep, smoothstep(0.35, 0.98, r + (flow - 0.5) * 0.25));
+    float fleck = fbm(q * 18.0);
+    col = mix(col, uDeep, smoothstep(0.55, 0.8, fleck) * 0.35);
 
-    vec3 col = mix(uCaramel, uCappuccino, smoothstep(0.25, 0.85, n));
-    col = mix(col, uCrema, art * 0.9);
-    // Darker espresso ring at the wall
-    col = mix(col, uMocha, smoothstep(0.82, 1.0, r));
-    // Soft highlight
-    col += 0.06 * smoothstep(0.5, 0.0, length(p - vec2(-0.25, 0.3)));
+    // Rosetta: curved leaves stacked along a stem, inside a teardrop envelope
+    float y = q.y;
+    float env = (0.62 - abs(y + 0.05) * 0.55) * smoothstep(-0.72, -0.35, y) * (1.0 - smoothstep(0.42, 0.62, y));
+    float leaves = sin((y + q.x * q.x * 1.9) * 30.0);
+    float leaf = smoothstep(0.05, 0.35, leaves) * (1.0 - smoothstep(env - 0.05, env, abs(q.x)));
+    // Heart at the top of the rosetta
+    vec2 h = (q - vec2(0.0, 0.5)) * vec2(1.0, 1.15);
+    float heart = length(vec2(h.x, h.y - sqrt(abs(h.x)) * 0.45)) - 0.2;
+    float milk = max(leaf, 1.0 - smoothstep(-0.02, 0.02, heart));
+    // Stem pulled through the pattern
+    milk = max(milk, (1.0 - smoothstep(0.008, 0.02, abs(q.x))) * smoothstep(-0.78, -0.6, y) * (1.0 - smoothstep(0.35, 0.5, y)));
+    // Milk edges soften into the crema
+    milk *= 0.85 + 0.15 * fbm(q * 40.0);
+    col = mix(col, uMilk, milk * 0.94);
+
+    // Micro-foam grain
+    col *= 0.94 + 0.08 * noise(q * 160.0);
+    // Ring where the liquid meets the porcelain
+    col = mix(col, uEdge, smoothstep(0.9, 1.0, r));
+    // Soft wet gloss from the key light
+    col += 0.09 * smoothstep(0.55, 0.0, length(p - vec2(-0.32, 0.38)));
 
     gl_FragColor = vec4(col, 1.0);
   }
@@ -79,10 +95,10 @@ function Crema() {
   const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
-      uCrema: { value: CREMA },
-      uCaramel: { value: CARAMEL },
-      uCappuccino: { value: CAPPUCCINO },
-      uMocha: { value: MOCHA },
+      uMilk: { value: new THREE.Color("#f6eee2") },
+      uCrema: { value: new THREE.Color("#c48a55") },
+      uDeep: { value: new THREE.Color("#7a4a28") },
+      uEdge: { value: new THREE.Color("#4a2a17") },
     }),
     [],
   );
@@ -90,8 +106,8 @@ function Crema() {
     if (mat.current) mat.current.uniforms.uTime.value += dt;
   });
   return (
-    <mesh position={[0, 1.2, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-      <circleGeometry args={[0.965, 96]} />
+    <mesh position={[0, 1.18, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <circleGeometry args={[0.975, 128]} />
       <shaderMaterial ref={mat} vertexShader={cremaVertex} fragmentShader={cremaFragment} uniforms={uniforms} />
     </mesh>
   );
@@ -99,48 +115,108 @@ function Crema() {
 
 /* --------------------------------- Cup --------------------------------- */
 
+// Smooth a 2D profile so the lathe has no faceted kinks
+function profile(points: [number, number][], samples: number) {
+  const curve = new THREE.SplineCurve(points.map(([x, y]) => new THREE.Vector2(x, y)));
+  return curve.getPoints(samples);
+}
+
+function Porcelain() {
+  return (
+    <meshPhysicalMaterial
+      color="#f4ede3"
+      roughness={0.18}
+      metalness={0}
+      clearcoat={1}
+      clearcoatRoughness={0.06}
+      sheen={0.25}
+      sheenColor="#ffe9d2"
+      envMapIntensity={1.1}
+      side={THREE.DoubleSide}
+    />
+  );
+}
+
 function Cup() {
   const body = useMemo(() => {
-    const pts = [
-      [0, 0],
-      [0.6, 0],
-      [0.7, 0.05],
-      [0.84, 0.32],
-      [0.96, 0.76],
-      [1.03, 1.12],
-      [1.06, 1.3],
-      [1.05, 1.34],
-      [1.0, 1.33],
-      [0.98, 1.22],
-      [0.94, 0.86],
-      [0.82, 0.42],
-      [0.58, 0.16],
-      [0, 0.14],
-    ].map(([x, y]) => new THREE.Vector2(x, y));
-    return new THREE.LatheGeometry(pts, 112);
+    // Outer wall up to a rounded rim, then the inner wall back down
+    const outer = profile(
+      [
+        [0.0, 0.0],
+        [0.46, 0.0],
+        [0.56, 0.06],
+        [0.74, 0.3],
+        [0.9, 0.68],
+        [1.0, 1.05],
+        [1.04, 1.26],
+      ],
+      60,
+    );
+    const rim = [new THREE.Vector2(1.045, 1.3), new THREE.Vector2(1.03, 1.325), new THREE.Vector2(1.0, 1.322)];
+    const inner = profile(
+      [
+        [0.985, 1.29],
+        [0.955, 1.05],
+        [0.86, 0.68],
+        [0.7, 0.33],
+        [0.45, 0.12],
+        [0.0, 0.1],
+      ],
+      60,
+    );
+    return new THREE.LatheGeometry([...outer, ...rim, ...inner], 160);
+  }, []);
+
+  const handle = useMemo(() => {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.94, 1.02, 0),
+      new THREE.Vector3(1.32, 1.04, 0),
+      new THREE.Vector3(1.5, 0.82, 0),
+      new THREE.Vector3(1.4, 0.52, 0),
+      new THREE.Vector3(1.1, 0.36, 0),
+      new THREE.Vector3(0.8, 0.34, 0),
+    ]);
+    return new THREE.TubeGeometry(curve, 96, 0.068, 24, false);
   }, []);
 
   return (
     <group>
-      <mesh geometry={body}>
-        <meshPhysicalMaterial
-          color="#4a2f24"
-          roughness={0.32}
-          metalness={0}
-          clearcoat={1}
-          clearcoatRoughness={0.12}
-          sheen={0.4}
-          sheenColor="#d5aa83"
-          side={THREE.DoubleSide}
-        />
+      <mesh geometry={body} castShadow>
+        <Porcelain />
       </mesh>
-      {/* Handle: a partial torus centered on the +x side */}
-      <mesh position={[1.0, 0.72, 0]} rotation={[0, 0, -Math.PI * 0.62]}>
-        <torusGeometry args={[0.3, 0.075, 24, 64, Math.PI * 1.24]} />
-        <meshPhysicalMaterial color="#4a2f24" roughness={0.32} clearcoat={1} clearcoatRoughness={0.12} />
+      <mesh geometry={handle} castShadow>
+        <Porcelain />
       </mesh>
       <Crema />
     </group>
+  );
+}
+
+function Saucer() {
+  const geo = useMemo(() => {
+    const pts = profile(
+      [
+        [0.0, 0.0],
+        [0.8, 0.0],
+        [0.86, -0.06],
+        [1.0, -0.07],
+        [1.05, -0.02],
+        [1.45, 0.04],
+        [1.72, 0.16],
+        [1.76, 0.19],
+        [1.73, 0.2],
+        [1.42, 0.1],
+        [1.0, 0.05],
+        [0.0, 0.04],
+      ],
+      90,
+    );
+    return new THREE.LatheGeometry(pts, 160);
+  }, []);
+  return (
+    <mesh geometry={geo} position={[0, -0.04, 0]} receiveShadow>
+      <Porcelain />
+    </mesh>
   );
 }
 
@@ -162,7 +238,7 @@ const steamVertex = /* glsl */ `
     p.z = cos(p.y * 1.7 - uTime * 0.6 + aLane) * 0.08 * t;
     vAlpha = smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.55, 1.0, t));
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
-    gl_PointSize = (18.0 + t * 46.0) * uPixel / -mv.z;
+    gl_PointSize = (26.0 + t * 70.0) * uPixel / -mv.z;
     gl_Position = projectionMatrix * mv;
   }
 `;
@@ -172,7 +248,7 @@ const steamFragment = /* glsl */ `
   varying float vAlpha;
   void main() {
     float d = length(gl_PointCoord - 0.5);
-    float a = smoothstep(0.5, 0.0, d) * vAlpha * 0.2;
+    float a = smoothstep(0.5, 0.0, d) * vAlpha * 0.11;
     gl_FragColor = vec4(uColor, a);
   }
 `;
@@ -197,7 +273,7 @@ function Steam({ count }: { count: number }) {
     return g;
   }, [count]);
 
-  const uniforms = useMemo(() => ({ uTime: { value: 0 }, uPixel: { value: 1 }, uColor: { value: CARAMEL } }), []);
+  const uniforms = useMemo(() => ({ uTime: { value: 0 }, uPixel: { value: 1 }, uColor: { value: new THREE.Color("#fff4e8") } }), []);
 
   useFrame((_, dt) => {
     if (!mat.current) return;
@@ -222,18 +298,22 @@ function Steam({ count }: { count: number }) {
 
 /* ------------------------------- Brackets ------------------------------- */
 
+function Glaze() {
+  return <meshPhysicalMaterial color="#efe4d4" roughness={0.2} clearcoat={1} clearcoatRoughness={0.06} envMapIntensity={1.1} />;
+}
+
 function Bracket({ side }: { side: -1 | 1 }) {
   const arm = 0.62;
   const off = (arm / 2) * Math.SQRT1_2;
   return (
     <group scale={[side, 1, 1]}>
       <mesh position={[off, off, 0]} rotation={[0, 0, -Math.PI / 4]}>
-        <capsuleGeometry args={[0.11, arm, 10, 20]} />
-        <meshStandardMaterial color="#f5efe6" roughness={0.45} />
+        <capsuleGeometry args={[0.13, arm, 12, 24]} />
+        <Glaze />
       </mesh>
       <mesh position={[off, -off, 0]} rotation={[0, 0, Math.PI / 4]}>
-        <capsuleGeometry args={[0.11, arm, 10, 20]} />
-        <meshStandardMaterial color="#f5efe6" roughness={0.45} />
+        <capsuleGeometry args={[0.13, arm, 12, 24]} />
+        <Glaze />
       </mesh>
     </group>
   );
@@ -245,13 +325,14 @@ const tmpTarget = new THREE.Vector3();
 const camFrom = new THREE.Vector3();
 const camTo = new THREE.Vector3();
 
-function Rig({ progress, still }: { progress: ProgressRef; still: boolean }) {
+function Rig({ progress, still, rtl }: { progress: ProgressRef; still: boolean; rtl: boolean }) {
   const root = useRef<THREE.Group>(null);
   const cup = useRef<THREE.Group>(null);
   const left = useRef<THREE.Group>(null);
   const right = useRef<THREE.Group>(null);
   const { camera, size } = useThree();
-  const mobile = size.width < 768;
+  // Below 1024px the cup sits above the headline (phones and tablets)
+  const mobile = size.width < 1024;
   const smooth = useRef(0);
   const time = useRef(0);
 
@@ -262,13 +343,15 @@ function Rig({ progress, still }: { progress: ProgressRef; still: boolean }) {
     const fov = THREE.MathUtils.degToRad(34);
     const visH = 2 * dist * Math.tan(fov / 2);
     const visW = visH * (size.width / size.height);
-    const groupW = 4.9; // brackets + cup
-    const share = mobile ? 0.92 : 0.46; // share of the screen width the mark may use
-    const scale = Math.min(1.15, (visW * share) / groupW);
-    const baseX = mobile ? 0 : visW * 0.23;
+    const groupW = 5.4; // brackets + cup
+    const share = mobile ? 0.92 : 0.42; // share of the screen width the mark may use
+    // Also bound by height, so short landscape screens keep room for the headline
+    const scale = Math.min(1.15, (visW * share) / groupW, mobile ? (visH * 0.26) / 1.9 : Infinity);
+    // In Arabic the headline sits on the right, so the cup moves to the left
+    const baseX = mobile ? 0 : visW * 0.24 * (rtl ? -1 : 1);
     const baseY = mobile ? visH * 0.14 : -0.1;
     return { dist, scale, baseX, baseY };
-  }, [mobile, size.width, size.height]);
+  }, [mobile, rtl, size.width, size.height]);
 
   useFrame((state, dt) => {
     time.current += dt;
@@ -285,22 +368,27 @@ function Rig({ progress, still }: { progress: ProgressRef; still: boolean }) {
       root.current.scale.setScalar(THREE.MathUtils.lerp(scale, 1, ease));
     }
 
-    // Pointer parallax (disabled while diving)
-    const px = still ? 0 : state.pointer.x * (1 - ease);
-    const py = still ? 0 : state.pointer.y * (1 - ease);
+    // Idle motion never stops: a slow turn that shows the handle, and a gentle float.
+    // Reduced motion keeps it, only smaller, and ignores the pointer.
+    const amp = still ? 0.45 : 1;
+    const idle = 1 - ease;
+    const px = still ? 0 : state.pointer.x * idle;
+    const py = still ? 0 : state.pointer.y * idle;
     if (cup.current) {
-      cup.current.rotation.y = THREE.MathUtils.damp(cup.current.rotation.y, px * 0.45 + (still ? 0 : Math.sin(t * 0.3) * 0.08), 4, dt);
-      cup.current.rotation.x = THREE.MathUtils.damp(cup.current.rotation.x, -py * 0.12, 4, dt);
-      cup.current.position.y = still ? 0 : Math.sin(t * 0.8) * 0.04;
+      const turn = (Math.sin(t * 0.32) * 0.55 - 0.35) * amp * idle;
+      cup.current.rotation.y = THREE.MathUtils.damp(cup.current.rotation.y, turn + px * 0.4, 3, dt);
+      cup.current.rotation.x = THREE.MathUtils.damp(cup.current.rotation.x, -py * 0.1, 3, dt);
+      cup.current.rotation.z = Math.sin(t * 0.5) * 0.025 * amp * idle;
+      cup.current.position.y = Math.sin(t * 0.8) * 0.06 * amp * idle;
     }
-    const spread = 2.05 + ease * 3.2;
+    const spread = 2.3 + ease * 3.2;
     if (left.current) {
-      left.current.position.set(-spread - px * 0.25, 0.72 + (still ? 0 : Math.sin(t * 0.9) * 0.06), 0.2);
-      left.current.rotation.y = THREE.MathUtils.damp(left.current.rotation.y, px * 0.6, 3, dt);
+      left.current.position.set(-spread - px * 0.25, 0.72 + Math.sin(t * 0.9) * 0.08 * amp, 0.2);
+      left.current.rotation.y = THREE.MathUtils.damp(left.current.rotation.y, px * 0.5, 3, dt);
     }
     if (right.current) {
-      right.current.position.set(spread - px * 0.25, 0.72 + (still ? 0 : Math.sin(t * 0.9 + 1.4) * 0.06), 0.2);
-      right.current.rotation.y = THREE.MathUtils.damp(right.current.rotation.y, px * 0.6, 3, dt);
+      right.current.position.set(spread - px * 0.25, 0.72 + Math.sin(t * 0.9 + 1.4) * 0.08 * amp, 0.2);
+      right.current.rotation.y = THREE.MathUtils.damp(right.current.rotation.y, px * 0.5, 3, dt);
     }
 
     // Camera dives from a three-quarter view into the crema
@@ -315,8 +403,10 @@ function Rig({ progress, still }: { progress: ProgressRef; still: boolean }) {
   return (
     <group ref={root}>
       <group ref={cup}>
+        <Saucer />
         <Cup />
       </group>
+      <ContactShadows position={[0, -0.12, 0]} scale={6} blur={2.6} opacity={0.55} far={2} resolution={512} color="#0d0806" frames={1} />
       <group ref={left}>
         <Bracket side={1} />
       </group>
@@ -332,17 +422,19 @@ export default function CupScene({
   progress,
   active,
   still,
+  rtl = false,
   onReady,
 }: {
   progress: ProgressRef;
   active: boolean;
   still: boolean;
+  rtl?: boolean;
   onReady?: () => void;
 }) {
   return (
     <Canvas
       dpr={[1, 1.75]}
-      frameloop={active ? (still ? "demand" : "always") : "never"}
+      frameloop={active ? "always" : "never"}
       camera={{ fov: 34, near: 0.1, far: 50, position: [0, 3.3, 9.2] }}
       gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
       onCreated={({ gl }) => {
@@ -352,12 +444,17 @@ export default function CupScene({
       }}
       aria-hidden
     >
-      <ambientLight intensity={0.55} color="#ffe9d6" />
-      <directionalLight position={[3, 5, 4]} intensity={2.4} color="#fff3e6" />
-      <pointLight position={[-3, 2.5, -2.5]} intensity={28} color="#d5aa83" distance={12} />
-      <pointLight position={[3.5, 1, -2]} intensity={14} color="#b98a65" distance={10} />
-      <spotLight position={[0, 6, 2]} angle={0.5} penumbra={0.8} intensity={30} color="#fff6ea" />
-      <Rig progress={progress} still={still} />
+      {/* A small built-in studio for reflections on the glaze: no HDR download */}
+      <Environment resolution={256} frames={1}>
+        <Lightformer form="rect" intensity={3} color="#fff4e6" position={[0, 5, 2]} scale={[8, 3, 1]} rotation-x={Math.PI / 2} />
+        <Lightformer form="rect" intensity={2.2} color="#ffe2c4" position={[-5, 1.5, 2]} scale={[2, 6, 1]} rotation-y={Math.PI / 2} />
+        <Lightformer form="rect" intensity={1.2} color="#d5aa83" position={[5, 1, -1]} scale={[2, 5, 1]} rotation-y={-Math.PI / 2} />
+        <Lightformer form="ring" intensity={1.5} color="#fff" position={[2, 3, 5]} scale={1.5} />
+      </Environment>
+      <ambientLight intensity={0.25} color="#ffe9d6" />
+      <directionalLight position={[3, 6, 4]} intensity={1.6} color="#fff3e6" />
+      <pointLight position={[-3, 2.5, -2.5]} intensity={18} color="#d5aa83" distance={12} />
+      <Rig progress={progress} still={still} rtl={rtl} />
     </Canvas>
   );
 }

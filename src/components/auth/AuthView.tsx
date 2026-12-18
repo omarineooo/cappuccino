@@ -80,7 +80,7 @@ export function AuthView() {
     <div className="grid min-h-[100svh] lg:grid-cols-[1fr_1.1fr]">
       {/* Brand side */}
       <aside className="grain relative hidden flex-col justify-between overflow-hidden bg-night p-12 text-crema lg:flex">
-        <Link href="/" aria-label="Cappuccino home">
+        <Link href="/" aria-label={d.nav.home}>
           <Logo tone="light" />
         </Link>
         <BrewingCup className="mx-auto h-72 w-auto" />
@@ -90,7 +90,7 @@ export function AuthView() {
       {/* Form side */}
       <main id="main" className="flex flex-col px-5 py-6 sm:px-10">
         <div className="flex items-center justify-between">
-          <Link href="/" className="lg:hidden" aria-label="Cappuccino home">
+          <Link href="/" className="lg:hidden" aria-label={d.nav.home}>
             <Logo />
           </Link>
           <LocaleToggle className="ms-auto hover:bg-crema-2" />

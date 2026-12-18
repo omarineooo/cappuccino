@@ -38,7 +38,7 @@ export function VerdictPanel({ state, onAsk }: { state: JudgeState; onAsk?: () =
                 {d.solve.test} {state.test}/{state.total}
               </span>
             </div>
-            <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-crema/10" dir="ltr">
+            <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-crema/10">
               <motion.div className="h-full rounded-full bg-caramel" animate={{ width: `${(state.test / state.total) * 100}%` }} transition={{ ease: "easeOut", duration: 0.2 }} />
             </div>
           </motion.div>

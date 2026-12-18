@@ -7,7 +7,6 @@ import { ScrollTrigger, gsap, useGSAP } from "@/lib/gsap";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useInView, usePageVisible, useReducedMotion } from "@/lib/hooks";
 import { ButtonLink } from "@/components/ui/Button";
-import { LogoMark } from "@/components/brand/Logo";
 import type { ProgressRef } from "@/components/three/CupScene";
 import { cn } from "@/lib/utils";
 
@@ -27,7 +26,7 @@ export function Hero() {
     () => {
       const mm = gsap.matchMedia();
       mm.add(
-        { motion: "(prefers-reduced-motion: no-preference)", desktop: "(min-width: 768px)" },
+        { motion: "(prefers-reduced-motion: no-preference)", desktop: "(min-width: 1024px)" },
         (ctx) => {
           const { motion, desktop } = ctx.conditions as { motion: boolean; desktop: boolean };
           if (!motion) return;
@@ -92,28 +91,27 @@ export function Hero() {
   return (
     <section
       ref={section}
-      className="grain relative isolate z-10 flex h-[100svh] min-h-[620px] w-full items-end overflow-hidden bg-night text-crema md:items-center"
+      className="grain relative isolate z-10 flex h-[100svh] min-h-[620px] w-full items-end overflow-hidden bg-night text-crema lg:items-center"
       aria-labelledby="hero-title"
     >
-      {/* Poster shown until WebGL is ready (and kept as the reduced-motion backdrop) */}
+      {/* Warm glow behind the cup; shown first so the screen is never flat while WebGL loads */}
       <div
         className={cn(
-          "pointer-events-none absolute inset-0 -z-10 flex items-start justify-center pt-[18svh] transition-opacity duration-700 md:items-center md:justify-end md:pe-[12vw] md:pt-0",
-          ready ? "opacity-0" : "opacity-100",
+          "pointer-events-none absolute inset-0 -z-10 flex items-start justify-center pt-[18svh] transition-opacity duration-700 lg:items-center lg:justify-end lg:pe-[12vw] lg:pt-0",
+          ready ? "opacity-60" : "opacity-100",
         )}
         aria-hidden
       >
-        <div className="absolute inset-0 bg-[radial-gradient(60%_55%_at_70%_45%,rgb(213_170_131/0.22),transparent_70%)]" />
-        <LogoMark className="relative h-28 w-auto text-crema/80 md:h-44" />
+        <div className="absolute inset-0 bg-[radial-gradient(60%_55%_at_70%_45%,rgb(213_170_131/0.22),transparent_70%)] rtl:bg-[radial-gradient(60%_55%_at_30%_45%,rgb(213_170_131/0.22),transparent_70%)]" />
       </div>
 
       <div className="hero-canvas absolute inset-0 -z-10">
         {(inView || ready) && (
-          <CupScene progress={progress} active={inView && visible} still={reduced} onReady={() => setReady(true)} />
+          <CupScene progress={progress} active={inView && visible} still={reduced} rtl={locale === "ar"} onReady={() => setReady(true)} />
         )}
       </div>
 
-      <div className="hero-copy mx-auto w-full max-w-7xl px-5 pb-[max(4.5rem,10svh)] sm:px-8 md:pb-0">
+      <div className="hero-copy mx-auto w-full max-w-7xl px-5 pb-[max(4.5rem,10svh)] sm:px-8 lg:pb-0">
         <h1 id="hero-title" className="display max-w-[11ch] text-[clamp(2.7rem,7.4vw,6.4rem)]">
           {words.map((w, i) => (
             <span key={`${w}-${i}`} className="inline-block overflow-hidden pb-[0.08em] align-bottom">
@@ -133,7 +131,7 @@ export function Hero() {
         </div>
       </div>
 
-      <div className="hero-cue pointer-events-none absolute bottom-6 start-1/2 hidden -translate-x-1/2 flex-col items-center gap-2 text-xs text-crema/50 md:flex rtl:translate-x-1/2">
+      <div className="hero-cue pointer-events-none absolute bottom-6 start-1/2 hidden -translate-x-1/2 flex-col items-center gap-2 text-xs text-crema/50 lg:flex rtl:translate-x-1/2">
         <span>{d.hero.scroll}</span>
         <ArrowDown className="size-4 animate-bounce" aria-hidden />
       </div>

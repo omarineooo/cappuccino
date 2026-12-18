@@ -65,8 +65,8 @@ export function LandingNav() {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-3 focus:rounded-md focus:bg-caramel focus:px-3 focus:py-2 focus:text-espresso">
         {d.nav.skip}
       </a>
-      <nav className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8" aria-label="Main">
-        <Link href="/" aria-label="Cappuccino home">
+      <nav className="mx-auto flex h-16 max-w-7xl items-center justify-between px-5 sm:px-8" aria-label={d.nav.mainNav}>
+        <Link href="/" aria-label={d.nav.home}>
           <Logo tone={onDark ? "light" : "dark"} />
         </Link>
 

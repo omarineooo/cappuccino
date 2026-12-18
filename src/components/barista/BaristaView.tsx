@@ -16,7 +16,7 @@ import { BrewingCup } from "@/components/widgets/BrewingCup";
 import { TimeAgo } from "@/components/ui/TimeAgo";
 
 export function BaristaView() {
-  const { d } = useI18n();
+  const { d, dir } = useI18n();
   const params = useSearchParams();
   const { brewed, addBrewed, user, solvedIds } = useApp();
   const initialTopic = (TOPICS.find((t) => t.id === params.get("topic"))?.id ?? "greedy") as TopicId;
@@ -91,8 +91,7 @@ export function BaristaView() {
                 aria-label={d.barista.level}
                 aria-valuetext={`${rating}`}
                 className="h-2 flex-1 cursor-pointer appearance-none rounded-full accent-caramel"
-                style={{ background: `linear-gradient(to right, #d5aa83 ${((rating - 800) / 1200) * 100}%, rgb(245 239 230 / 0.15) 0)` }}
-                dir="ltr"
+                style={{ background: `linear-gradient(to ${dir === "rtl" ? "left" : "right"}, #d5aa83 ${((rating - 800) / 1200) * 100}%, rgb(245 239 230 / 0.15) 0)` }}
               />
               <span className="w-16 text-end text-2xl font-extrabold tabular-nums text-caramel" dir="ltr">
                 {rating}

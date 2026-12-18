@@ -80,7 +80,7 @@ export function PlacementView() {
           {phase === "test" ? (
             <Logo className="pointer-events-none" />
           ) : (
-            <Link href="/" aria-label="Cappuccino home">
+            <Link href="/" aria-label={d.nav.home}>
               <Logo />
             </Link>
           )}

@@ -73,7 +73,7 @@ export function DashboardView() {
               <p className="mt-2 text-lg font-semibold" style={{ color: "#d5aa83" }}>
                 {d.ranks[rank.key]}
               </p>
-              <div className="mt-6 h-2 overflow-hidden rounded-full bg-crema/10" dir="ltr">
+              <div className="mt-6 h-2 overflow-hidden rounded-full bg-crema/10">
                 <motion.div
                   className="h-full rounded-full bg-caramel"
                   initial={{ width: 0 }}
@@ -147,7 +147,7 @@ export function DashboardView() {
                       {p.rating}
                     </span>
                     {triedIds.has(p.id) && <span className="size-2 rounded-full bg-warn" aria-label={d.problems.tried} />}
-                    <ArrowUpRight className="size-4 text-muted transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 rtl:-scale-x-100" aria-hidden />
+                    <ArrowUpRight className="size-4 text-muted transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 rtl:-scale-x-100 rtl:group-hover:-translate-x-0.5" aria-hidden />
                   </span>
                 </Link>
               </li>

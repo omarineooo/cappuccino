@@ -32,11 +32,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {d.nav.skip}
         </a>
         <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6">
-          <Link href="/" aria-label="Cappuccino home" className="shrink-0">
+          <Link href="/" aria-label={d.nav.home} className="shrink-0">
             <Logo />
           </Link>
 
-          <nav className="ms-4 hidden items-center gap-1 lg:flex" aria-label="App">
+          <nav className="ms-4 hidden items-center gap-1 lg:flex" aria-label={d.nav.appNav}>
             {nav.map(({ href, label }) => (
               <Link
                 key={href}
@@ -103,7 +103,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Mobile tab bar */}
       <nav
         className="fixed inset-x-0 bottom-0 z-40 border-t border-espresso/8 bg-crema/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
-        aria-label="App"
+        aria-label={d.nav.appNav}
       >
         <ul className="grid grid-cols-4">
           {nav.map(({ href, label, Icon }) => (
