@@ -1,4 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { tooMany } from "@/lib/server/guard";
+import { clientIp, rateLimit, readJson } from "@/lib/server/limits";
 import { deviceLabel } from "@/lib/supabase/device";
 
 /**
@@ -40,17 +42,16 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, reason: "invalid-token" }, { status: 401 });
   }
 
-  let method = "password";
-  try {
-    const body = (await request.json()) as { method?: unknown } | null;
-    if (typeof body?.method === "string" && METHODS.has(body.method)) method = body.method;
-  } catch {
-    /* empty body: keep the default */
-  }
+  const wait = rateLimit(`login-event:${data.user.id}`, 10, 60_000);
+  if (wait) return tooMany(wait);
 
-  const userAgent = request.headers.get("user-agent") ?? "";
-  const forwarded = request.headers.get("x-forwarded-for") ?? "";
-  const ip = forwarded.split(",")[0]?.trim() || request.headers.get("x-real-ip") || null;
+  let method = "password";
+  const read = await readJson(request, 1_000);
+  const sent = read.ok ? (read.value as { method?: unknown } | null)?.method : undefined;
+  if (typeof sent === "string" && METHODS.has(sent)) method = sent;
+
+  const userAgent = (request.headers.get("user-agent") ?? "").slice(0, 400);
+  const ip = clientIp(request.headers);
 
   const { error: insertError } = await admin.from("login_events").insert({
     user_id: data.user.id,

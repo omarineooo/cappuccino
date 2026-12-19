@@ -68,6 +68,8 @@ export interface JudgeResult {
   timeMs: number;
   memoryKb: number;
   compileOutput?: string;
+  /** Set when the server already stored this run, so it is not stored twice. */
+  submissionId?: string;
 }
 
 export interface Diagnosis {

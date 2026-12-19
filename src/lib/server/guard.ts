@@ -1,0 +1,47 @@
+import { createServerClient, parseCookieHeader } from "@supabase/ssr";
+import type { User } from "@supabase/supabase-js";
+import { clientIp, ipKey, rateLimit } from "./limits";
+import { jsonError } from "./sse";
+
+/** Server-only checks shared by the API routes that cost money or CPU. */
+
+export function tooMany(seconds: number): Response {
+  const response = jsonError(429, "rate_limited", "Too many requests. Wait a moment and try again.");
+  response.headers.set("retry-after", String(seconds));
+  return response;
+}
+
+/**
+ * Same-site, signed-in callers only. Fails closed: with no Supabase configured
+ * there is no way to know who is calling, so the route stays off.
+ */
+export async function requireUser(request: Request): Promise<User | Response> {
+  const site = request.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin") return jsonError(403, "forbidden", "Cross-site requests are not allowed.");
+
+  // Generous on purpose: a whole lab can share one address.
+  const wait = rateLimit(`ip:${ipKey(clientIp(request.headers))}`, 300, 60_000);
+  if (wait) return tooMany(wait);
+
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (!url || !key) return jsonError(503, "not_configured", "Accounts are not configured on the server.");
+
+  const supabase = createServerClient(url, key, {
+    cookies: {
+      getAll: () =>
+        parseCookieHeader(request.headers.get("cookie") ?? "").map(({ name, value }) => ({ name, value: value ?? "" })),
+      setAll: () => {
+        // The middleware refreshes the session; an API call never rotates it.
+      },
+    },
+  });
+
+  try {
+    const { data } = await supabase.auth.getUser();
+    if (data.user) return data.user;
+  } catch {
+    // Treated as signed out below.
+  }
+  return jsonError(401, "unauthenticated", "Sign in first.");
+}

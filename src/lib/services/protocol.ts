@@ -1,4 +1,4 @@
-import type { ChatMessage, JudgeResult, Language, Problem, TopicId } from "@/lib/types";
+import type { ChatMessage, JudgeResult, Language, Problem, SampleTest, TopicId } from "@/lib/types";
 
 /**
  * Wire format shared by the browser services (./judge0.ts, ./ai.ts, ./codeforces.ts)
@@ -6,10 +6,15 @@ import type { ChatMessage, JudgeResult, Language, Problem, TopicId } from "@/lib
  */
 
 export interface JudgeRequestBody {
-  problem: Problem;
+  /** The server loads limits and tests from this id; it never takes them from the browser. */
+  problemId: string;
   language: Language;
   code: string;
   mode: "samples" | "full";
+  /** True when the run belongs in the user's history (not a placement attempt). */
+  record?: boolean;
+  /** Barista problems live only in the browser, so their samples travel with the run. */
+  custom?: { title: string; rating: number; samples: SampleTest[]; timeLimitSec: number; memoryLimitMb: number };
 }
 
 export type JudgeStreamEvent =
@@ -37,15 +42,8 @@ export type AiStreamEvent =
   | { type: "problem"; problem: Problem }
   | { type: "error"; message: string };
 
-export interface CodeforcesInfo {
-  handle: string;
-  rating: number | null;
-  maxRating: number | null;
-  rank: string | null;
-}
-
 /** Body of a non-streamed API error response. `error` is a stable code. */
 export interface ApiErrorBody {
-  error: "not_configured" | "bad_request" | "too_large" | "not_found" | "upstream" | "server";
+  error: "not_configured" | "bad_request" | "too_large" | "unauthenticated" | "forbidden" | "rate_limited";
   message?: string;
 }

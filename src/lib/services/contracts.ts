@@ -105,6 +105,8 @@ export interface JudgeRequest {
   code: string;
   /** "samples" runs only the statement samples; "full" runs every test. */
   mode: "samples" | "full";
+  /** True when the run belongs in the user's history. Placement attempts do not. */
+  record?: boolean;
 }
 
 export interface JudgeService {

@@ -101,7 +101,8 @@ function Result({ state, onAsk }: { state: Extract<JudgeState, { phase: "done" }
           ) : null}
         </motion.span>
         <span className="text-xs text-crema/55 tabular-nums" dir="ltr">
-          {d.solve.passed} {result.passedTests}/{result.totalTests} · {result.timeMs} ms · {Math.round(result.memoryKb / 1024)} MB
+          {d.solve.passed} {result.passedTests}/{result.totalTests}
+          {result.memoryKb > 0 && ` · ${result.timeMs} ms · ${Math.round(result.memoryKb / 1024)} MB`}
         </span>
       </div>
 

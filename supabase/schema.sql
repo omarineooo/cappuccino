@@ -80,7 +80,7 @@ create policy "profiles: update own" on public.profiles
   using (auth.uid() = id)
   with check (auth.uid() = id);
 
-grant select, insert, update on public.profiles to authenticated;
+-- Grants for this table are in section 8.
 
 -- ---------------------------------------------------------------------------
 -- 2. login_events — one row per sign-in
@@ -112,7 +112,7 @@ create policy "login_events: insert own" on public.login_events
   for insert to authenticated
   with check (auth.uid() = user_id);
 
-grant select, insert on public.login_events to authenticated;
+-- Grants for this table are in section 8.
 
 -- ---------------------------------------------------------------------------
 -- 3. submissions — practice attempts, so the profile page is not tied to one
@@ -152,7 +152,7 @@ create policy "submissions: insert own" on public.submissions
   for insert to authenticated
   with check (auth.uid() = user_id);
 
-grant select, insert on public.submissions to authenticated;
+-- Grants for this table are in section 8.
 
 -- ---------------------------------------------------------------------------
 -- 4. updated_at
@@ -199,9 +199,9 @@ begin
   values (
     new.id,
     v_username,
-    coalesce(v_name, split_part(coalesce(new.email, ''), '@', 1)),
+    left(coalesce(v_name, split_part(coalesce(new.email, ''), '@', 1)), 80),
     new.email,
-    nullif(trim(coalesce(new.raw_user_meta_data ->> 'cf_handle', '')), '')
+    left(nullif(trim(coalesce(new.raw_user_meta_data ->> 'cf_handle', '')), ''), 32)
   )
   on conflict (id) do nothing;
 
@@ -291,7 +291,7 @@ create policy "problems: read all" on public.problems
   for select to anon, authenticated
   using (true);
 
-grant select on public.problems to anon, authenticated;
+-- Grants for this table are in section 8.
 
 drop trigger if exists problems_touch_updated_at on public.problems;
 create trigger problems_touch_updated_at
@@ -320,3 +320,113 @@ create unique index if not exists problem_tests_problem_position_key
 
 alter table public.problem_tests enable row level security;
 -- No policy on purpose: nothing but the service role can read these rows.
+
+-- ---------------------------------------------------------------------------
+-- 8. Hardening: who may write which column, and how large a value may be.
+--    Supabase grants every privilege on new public tables to anon and
+--    authenticated, and RLS only filters rows, not columns. So take everything
+--    back first, then grant exactly what the app uses.
+-- ---------------------------------------------------------------------------
+
+-- True only for runs judged by the server on hidden tests. Anything a browser writes is false.
+alter table public.submissions add column if not exists verified boolean not null default false;
+
+revoke all on public.profiles, public.login_events, public.submissions,
+              public.problems, public.problem_tests from anon, authenticated;
+
+grant select on public.problems to anon, authenticated;
+grant select on public.profiles, public.login_events, public.submissions to authenticated;
+
+-- email is written by the sign-up trigger only.
+grant insert (id, username, name, cf_handle) on public.profiles to authenticated;
+grant update (name, cf_handle, cf_rating, level, placed_at) on public.profiles to authenticated;
+
+-- ip, user_agent and occurred_at are facts only the server can state.
+grant insert (user_id, method, device) on public.login_events to authenticated;
+
+grant insert (id, user_id, problem_id, problem_title, source, rating, language, verdict,
+              passed_tests, total_tests, failed_test, time_ms, memory_kb, code, created_at)
+  on public.submissions to authenticated;
+
+grant all on public.profiles, public.login_events, public.submissions,
+             public.problems, public.problem_tests to service_role;
+
+-- Anyone with the public key can call the database API directly and skip every
+-- limit in the Next.js routes, so the limits on volume live here too.
+alter table public.submissions add column if not exists received_at timestamptz;
+alter table public.submissions alter column received_at set default now();
+
+create or replace function public.limit_submissions()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  v_total bigint;
+  v_bytes bigint;
+  v_recent bigint;
+begin
+  -- One insert at a time per user, so parallel requests cannot slip past the count.
+  perform pg_advisory_xact_lock(hashtextextended('submissions:' || new.user_id::text, 0));
+  select count(*), coalesce(sum(octet_length(code)), 0),
+         count(*) filter (where received_at > now() - interval '1 hour')
+    into v_total, v_bytes, v_recent
+    from public.submissions where user_id = new.user_id;
+  if v_total >= 5000 or v_bytes + coalesce(octet_length(new.code), 0) > 20000000 
+     or (not new.verified and v_recent >= 200) then  -- the server limits its own pace
+    raise exception 'too many submissions' using errcode = '54000';
+  end if;
+  return new;
+end
+$$;
+
+drop trigger if exists submissions_limit on public.submissions;
+create trigger submissions_limit before insert on public.submissions
+  for each row execute function public.limit_submissions();
+
+create or replace function public.limit_login_events()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('login_events:' || new.user_id::text, 0));
+  if (select count(*) from public.login_events
+      where user_id = new.user_id and occurred_at > now() - interval '1 hour') >= 30 then
+    raise exception 'too many sign-in records' using errcode = '54000';
+  end if;
+  return new;
+end
+$$;
+
+drop trigger if exists login_events_limit on public.login_events;
+create trigger login_events_limit before insert on public.login_events
+  for each row execute function public.limit_login_events();
+
+revoke all on function public.limit_submissions() from public, anon, authenticated;
+revoke all on function public.limit_login_events() from public, anon, authenticated;
+
+-- Trigger functions are not an API.
+revoke all on function public.handle_new_user() from public, anon, authenticated;
+revoke all on function public.touch_updated_at() from public, anon, authenticated;
+
+-- "not valid" checks every new or changed row without rejecting existing ones.
+alter table public.profiles drop constraint if exists profiles_limits;
+alter table public.profiles add constraint profiles_limits check (
+  char_length(name) <= 80
+  and (cf_handle is null or char_length(cf_handle) <= 32)
+  and (cf_rating is null or cf_rating between -1000 and 5000)
+  and (level is null or level between 0 and 4000)
+) not valid;
+
+alter table public.login_events drop constraint if exists login_events_limits;
+alter table public.login_events add constraint login_events_limits check (
+  method in ('password', 'code', 'oauth')
+  and (device is null or char_length(device) <= 100)
+  and (user_agent is null or char_length(user_agent) <= 400)
+) not valid;
+
+alter table public.submissions drop constraint if exists submissions_limits;
+alter table public.submissions add constraint submissions_limits check (
+  char_length(id) <= 64
+  and char_length(problem_id) <= 64
+  and char_length(problem_title) <= 300
+  and source in ('codeforces', 'barista')
+  and language in ('cpp', 'python', 'java')
+  and verdict in ('accepted', 'wrong_answer', 'time_limit', 'memory_limit', 'runtime_error', 'compilation_error')
+  and (code is null or octet_length(code) <= 64000)
+) not valid;

@@ -68,7 +68,6 @@ async function ensureProfile(user: User): Promise<ProfileRow | null> {
       id: user.id,
       username: username && USERNAME_RE.test(username) ? username : null,
       name: name || (user.email ?? "").split("@")[0] || "",
-      email: user.email ?? null,
       cf_handle: typeof meta.cf_handle === "string" && meta.cf_handle ? meta.cf_handle : null,
     })
     .select("*")
@@ -119,7 +118,7 @@ async function recordLogin(method: "password" | "code" | "oauth"): Promise<void>
 }
 
 function toProfile(user: User, row: ProfileRow | null): UserProfile {
-  return row ? mapProfileRow(row) : mapUserFallback(user);
+  return row ? { ...mapProfileRow(row), email: row.email ?? user.email ?? "" } : mapUserFallback(user);
 }
 
 export const supabaseAuth: AuthService = {
@@ -241,7 +240,7 @@ export const supabaseAuth: AuthService = {
     const { error: verifyError } = await sb.auth.signInWithPassword({ email, password: currentPassword });
     if (verifyError) throw mapAuthError(verifyError);
 
-    const { error } = await sb.auth.updateUser({ password: newPassword });
+    const { error } = await sb.auth.updateUser({ password: newPassword, current_password: currentPassword });
     if (error) throw mapAuthError(error);
   },
 
