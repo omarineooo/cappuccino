@@ -328,7 +328,7 @@ alter table public.problem_tests enable row level security;
 --    back first, then grant exactly what the app uses.
 -- ---------------------------------------------------------------------------
 
--- True only for runs judged by the server. Anything a browser writes is false.
+-- True only for runs judged by the server on hidden tests. Anything a browser writes is false.
 alter table public.submissions add column if not exists verified boolean not null default false;
 
 revoke all on public.profiles, public.login_events, public.submissions,
@@ -350,6 +350,55 @@ grant insert (id, user_id, problem_id, problem_title, source, rating, language, 
 
 grant all on public.profiles, public.login_events, public.submissions,
              public.problems, public.problem_tests to service_role;
+
+-- Anyone with the public key can call the database API directly and skip every
+-- limit in the Next.js routes, so the limits on volume live here too.
+alter table public.submissions add column if not exists received_at timestamptz;
+alter table public.submissions alter column received_at set default now();
+
+create or replace function public.limit_submissions()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  v_total bigint;
+  v_bytes bigint;
+  v_recent bigint;
+begin
+  if new.verified then return new; end if;  -- judged by the server, limited there
+  -- One insert at a time per user, so parallel requests cannot slip past the count.
+  perform pg_advisory_xact_lock(hashtextextended('submissions:' || new.user_id::text, 0));
+  select count(*), coalesce(sum(octet_length(code)), 0),
+         count(*) filter (where received_at > now() - interval '1 hour')
+    into v_total, v_bytes, v_recent
+    from public.submissions where user_id = new.user_id;
+  if v_total >= 5000 or v_bytes + coalesce(octet_length(new.code), 0) > 20000000 or v_recent >= 200 then
+    raise exception 'too many submissions' using errcode = '54000';
+  end if;
+  return new;
+end
+$$;
+
+drop trigger if exists submissions_limit on public.submissions;
+create trigger submissions_limit before insert on public.submissions
+  for each row execute function public.limit_submissions();
+
+create or replace function public.limit_login_events()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('login_events:' || new.user_id::text, 0));
+  if (select count(*) from public.login_events
+      where user_id = new.user_id and occurred_at > now() - interval '1 hour') >= 30 then
+    raise exception 'too many sign-in records' using errcode = '54000';
+  end if;
+  return new;
+end
+$$;
+
+drop trigger if exists login_events_limit on public.login_events;
+create trigger login_events_limit before insert on public.login_events
+  for each row execute function public.limit_login_events();
+
+revoke all on function public.limit_submissions() from public, anon, authenticated;
+revoke all on function public.limit_login_events() from public, anon, authenticated;
 
 -- Trigger functions are not an API.
 revoke all on function public.handle_new_user() from public, anon, authenticated;

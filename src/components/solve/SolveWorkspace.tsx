@@ -83,9 +83,17 @@ export function SolveWorkspace({
     setError(null);
     setTab("code");
     setJudge({ phase: "running", test: 0, total: judgeMode === "samples" ? problem.samples.length : 1, mode: judgeMode });
-    const result = await services.judge.judge({ problem, language: lang, code, mode: judgeMode, record: judgeMode === "full" && !placement }, (test, total) =>
-      setJudge({ phase: "running", test, total, mode: judgeMode }),
-    );
+    let result: JudgeResult;
+    try {
+      result = await services.judge.judge({ problem, language: lang, code, mode: judgeMode, record: judgeMode === "full" && !placement }, (test, total) =>
+        setJudge({ phase: "running", test, total, mode: judgeMode }),
+      );
+    } catch (reason) {
+      // Busy, over the limit or down: say so instead of spinning forever.
+      setJudge({ phase: "idle" });
+      setError(reason instanceof Error ? reason.message : String(reason));
+      return;
+    }
     const diagnosis = diagnose(result, problem);
     setLastResult(result);
     setJudge({ phase: "done", result, diagnosis, mode: judgeMode });

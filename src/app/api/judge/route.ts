@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { getProblem } from "@/lib/data/problems";
 import { requireUser, tooMany } from "@/lib/server/guard";
-import { rateLimit, readJson } from "@/lib/server/limits";
+import { envLimit, rateLimit, readJson } from "@/lib/server/limits";
 import { PublicError, eventStream, jsonError } from "@/lib/server/sse";
 import type { JudgeRequestBody, JudgeStreamEvent } from "@/lib/services/protocol";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -26,6 +26,10 @@ const MAX_SAMPLE_CHARS = 10_000;
 const MAX_BODY_BYTES = 400_000;
 const MAX_RUN_MS = 55_000;
 
+/** Judge0's own default ceilings: it answers 422 to anything above them. */
+const MAX_WALL_SEC = 20;
+const MAX_MEMORY_KB = 512_000;
+
 /** Judge0 CE language ids; override with JUDGE0_LANG_CPP / _PYTHON / _JAVA. */
 const DEFAULT_LANGUAGE_IDS: Record<Language, number> = { cpp: 54, python: 71, java: 62 };
 
@@ -40,7 +44,6 @@ const VERDICT_BY_STATUS: Record<number, Verdict> = {
   10: "runtime_error", // SIGABRT
   11: "runtime_error", // NZEC
   12: "runtime_error", // other
-  13: "runtime_error", // internal error
   14: "runtime_error", // exec format error
 };
 
@@ -141,8 +144,11 @@ async function resolveProblem(id: string, custom: JudgeRequestBody["custom"]): P
   };
 }
 
-/** Full runs use the hidden tests when they exist; otherwise the statement samples. */
-async function loadTests(problem: JudgeProblem, mode: "samples" | "full"): Promise<TestCase[]> {
+/**
+ * Full runs use the hidden tests when they exist; otherwise the statement samples.
+ * `hidden` tells which: passing samples only proves the answers were readable.
+ */
+async function loadTests(problem: JudgeProblem, mode: "samples" | "full"): Promise<{ tests: TestCase[]; hidden: boolean }> {
   const db = mode === "full" ? createAdminClient() : null;
   if (db) {
     const { data, error } = await db
@@ -153,47 +159,67 @@ async function loadTests(problem: JudgeProblem, mode: "samples" | "full"): Promi
     // Judging on the samples instead would hand out a false "accepted".
     if (error) throw new Error(`Hidden tests could not be read: ${error.message}`);
     const hidden = toSamples(data);
-    if (hidden.length) return hidden;
+    if (hidden.length) return { tests: hidden, hidden: true };
   }
-  return problem.samples;
+  return { tests: problem.samples, hidden: false };
 }
 
-async function submit(base: string, token: string | undefined, payload: Record<string, unknown>): Promise<Judge0Submission> {
-  const response = await fetch(`${base}/submissions?base64_encoded=false&wait=true`, {
+const toBase64 = (text: unknown) => Buffer.from(String(text ?? "")).toString("base64");
+const fromBase64 = (text: string | null | undefined) => (text == null ? text : Buffer.from(text, "base64").toString("utf8"));
+
+/**
+ * Queues the run and returns its token. Never `wait=true`: that makes Judge0 run
+ * the code inside its web process, which skips the queue limit and forces that
+ * container to be privileged. Base64, because Judge0 fails
+ * on output that is not UTF-8.
+ */
+async function submit(base: string, token: string | undefined, payload: Record<string, unknown>): Promise<string> {
+  const response = await fetch(`${base}/submissions?base64_encoded=true&wait=false`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       ...(token ? { "X-Auth-Token": token } : {}),
     },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(30_000),
+    body: JSON.stringify({
+      ...payload,
+      source_code: toBase64(payload.source_code),
+      stdin: toBase64(payload.stdin),
+      expected_output: toBase64(payload.expected_output),
+    }),
+    signal: AbortSignal.timeout(15_000),
   });
 
   if (!response.ok) {
     const detail = (await response.text().catch(() => "")).slice(0, 200);
     throw new Error(`Judge0 refused the submission (HTTP ${response.status}).${detail ? ` ${detail}` : ""}`);
   }
-  return (await response.json()) as Judge0Submission;
+  const created = (await response.json()) as Judge0Submission;
+  if (!created.token) throw new Error("Judge0 returned no submission token.");
+  return created.token;
 }
 
-/** `wait=true` normally returns a finished run; poll only when it is still queued. */
-async function waitFor(base: string, token: string | undefined, submission: Judge0Submission): Promise<Judge0Submission> {
-  if (!submission.token) return submission;
-  let current = submission;
-  for (let attempt = 0; attempt < 30; attempt++) {
-    const status = current.status?.id;
-    if (status && status !== 1 && status !== 2) return current;
-
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const response = await fetch(`${base}/submissions/${current.token}?base64_encoded=false`, {
+/** Polls until the run leaves the queue (1) and the sandbox (2), or time is up. */
+async function waitFor(base: string, token: string | undefined, id: string, deadline: number): Promise<Judge0Submission> {
+  const url = `${base}/submissions/${encodeURIComponent(id)}?base64_encoded=true&fields=status,stdout,compile_output,message,time,memory`;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const response = await fetch(url, {
       headers: token ? { "X-Auth-Token": token } : undefined,
       signal: AbortSignal.timeout(15_000),
       cache: "no-store",
     });
     if (!response.ok) throw new Error(`Judge0 status check failed (HTTP ${response.status}).`);
-    current = (await response.json()) as Judge0Submission;
+    const run = (await response.json()) as Judge0Submission;
+    if (run.status && run.status.id > 2) {
+      return {
+        ...run,
+        stdout: fromBase64(run.stdout),
+        compile_output: fromBase64(run.compile_output),
+        message: fromBase64(run.message),
+      };
+    }
   }
-  throw new Error("Judge0 is still running the submission after 15 seconds.");
+  throw new PublicError("Judging took too long. Try again.");
 }
 
 function outputMatches(actual: string | null | undefined, expected: string) {
@@ -219,6 +245,7 @@ async function saveSubmission(
   language: Language,
   code: string,
   result: JudgeResult,
+  verified: boolean,
 ): Promise<string | undefined> {
   const db = createAdminClient();
   if (!db) return undefined;
@@ -238,7 +265,7 @@ async function saveSubmission(
     failed_test: result.failedTest ?? null,
     time_ms: result.timeMs,
     memory_kb: result.memoryKb,
-    verified: problem.source !== "barista",
+    verified,
   });
   if (error) {
     console.error("[judge] submission not stored", error.message);
@@ -285,11 +312,13 @@ export async function POST(request: Request) {
 
   // Checked and taken with no await in between, so two requests cannot both pass.
   if (active.has(user.id)) return tooMany(5);
+  // 429, not 503: the browser reads 503 as "no judge here" and uses the mock one.
+  if (active.size >= envLimit("JUDGE_MAX_ACTIVE", 8)) return tooMany(5);
   active.add(user.id);
 
   return eventStream(async (send) => {
     try {
-    const tests = await loadTests(problem, mode === "full" ? "full" : "samples");
+    const { tests, hidden } = await loadTests(problem, mode === "full" ? "full" : "samples");
     if (!tests.length) throw new PublicError("This problem has no tests to run.");
     const deadline = Date.now() + MAX_RUN_MS;
 
@@ -313,16 +342,21 @@ export async function POST(request: Request) {
         stdin: tests[index].input,
         expected_output: tests[index].output,
         cpu_time_limit: problem.timeLimitSec,
-        wall_time_limit: Math.max(5, problem.timeLimitSec * 3),
-        memory_limit: problem.memoryLimitMb * 1024,
+        wall_time_limit: Math.min(MAX_WALL_SEC, Math.max(5, problem.timeLimitSec * 3)),
+        memory_limit: Math.min(MAX_MEMORY_KB, problem.memoryLimitMb * 1024),
         enable_per_process_and_thread_time_limit: false,
+        enable_per_process_and_thread_memory_limit: false,
+        enable_network: false,
+        number_of_runs: 1,
       });
-      const run = await waitFor(base, token, submitted);
+      const run = await waitFor(base, token, submitted, deadline);
 
       timeMs = Math.max(timeMs, Math.round(Number(run.time ?? 0) * 1000));
       memoryKb = Math.max(memoryKb, Number(run.memory ?? 0));
 
       const statusId = run.status?.id ?? 0;
+      // Judge0 itself failed. Never report that as the student's mistake.
+      if (statusId === 13) throw new Error(`Judge0 internal error: ${run.message ?? "no detail"}`);
       const outcome = VERDICT_BY_STATUS[statusId] ?? "runtime_error";
 
       if (outcome === "compilation_error") {
@@ -359,7 +393,7 @@ export async function POST(request: Request) {
     };
 
     if (record === true && mode === "full") {
-      result.submissionId = await saveSubmission(user.id, problem, language, code, result);
+      result.submissionId = await saveSubmission(user.id, problem, language, code, result, hidden && problem.source !== "barista");
     }
     send({ type: "result", result } satisfies JudgeStreamEvent);
     } finally {

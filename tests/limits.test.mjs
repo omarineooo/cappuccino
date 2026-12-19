@@ -1,7 +1,7 @@
 // Needs Node 22.18+ (runs the .ts file directly).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clientIp, rateLimit, readJson } from "../src/lib/server/limits.ts";
+import { clientIp, ipKey, rateLimit, readJson } from "../src/lib/server/limits.ts";
 
 test("rateLimit blocks past the limit and recovers after the window", () => {
   assert.equal(rateLimit("a", 2, 1000, 0), 0);
@@ -9,6 +9,20 @@ test("rateLimit blocks past the limit and recovers after the window", () => {
   assert.equal(rateLimit("a", 2, 1000, 20), 1);
   assert.equal(rateLimit("b", 2, 1000, 20), 0, "keys are independent");
   assert.equal(rateLimit("a", 2, 1000, 1001), 0);
+});
+
+test("filling one key family does not reset another", () => {
+  rateLimit("ai:user", 1, 1e9, 0);
+  for (let i = 0; i < 20_050; i++) rateLimit(`cf:${i}`, 1, 1000, 0);
+  assert.ok(rateLimit("ai:user", 1, 1e9, 1) > 0);
+});
+
+test("ipKey groups an IPv6 /64 and leaves IPv4 alone", () => {
+  assert.equal(ipKey("203.0.113.9"), "203.0.113.9");
+  assert.equal(ipKey("::ffff:203.0.113.9"), "203.0.113.9");
+  assert.equal(ipKey("2001:db8::1"), ipKey("2001:0DB8:0:0:ffff::2"));
+  assert.notEqual(ipKey("2001:db8:0:1::1"), ipKey("2001:db8:0:2::1"));
+  assert.equal(ipKey(null), "unknown");
 });
 
 test("clientIp ignores what the client wrote and rejects non-addresses", () => {

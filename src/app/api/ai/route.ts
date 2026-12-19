@@ -1,6 +1,6 @@
 import { TOPICS } from "@/lib/data/topics";
 import { requireUser, tooMany } from "@/lib/server/guard";
-import { rateLimit, readJson } from "@/lib/server/limits";
+import { envLimit, rateLimit, readJson } from "@/lib/server/limits";
 import { PublicError, eventStream, jsonError } from "@/lib/server/sse";
 import type { AiStreamEvent } from "@/lib/services/protocol";
 import type { Problem, TopicId } from "@/lib/types";
@@ -45,6 +45,10 @@ Rules:
 
 const MAX_BODY_BYTES = 256_000;
 const DAY = 86_400_000;
+
+/** Every account together. Per-user quotas alone do not stop someone with many accounts. */
+const siteQuota = () => rateLimit("aisite", envLimit("AI_DAILY_LIMIT", 3000), DAY);
+
 const TOPIC_IDS = new Set<string>(TOPICS.map((t) => t.id));
 
 type Raw = Record<string, unknown>;
@@ -293,7 +297,7 @@ export async function POST(request: Request) {
   if (body.action === "chat") {
     const messages = chatMessages(body);
     if (messages.length < 2) return jsonError(400, "bad_request", "messages must contain at least one message.");
-    const wait = rateLimit(`ai:chat:${user.id}`, 15, 60_000) || rateLimit(`ai:chat:day:${user.id}`, 200, DAY);
+    const wait = rateLimit(`ai:chat:${user.id}`, 15, 60_000) || rateLimit(`ai:chat:day:${user.id}`, 200, DAY) || siteQuota();
     if (wait) return tooMany(wait);
     return eventStream(async (send) => {
       await streamChat(messages, send);
@@ -302,7 +306,7 @@ export async function POST(request: Request) {
 
   if (body.action === "generate") {
     if (typeof body.topic !== "string" || !TOPIC_IDS.has(body.topic)) return jsonError(400, "bad_request", "Unknown topic.");
-    const wait = rateLimit(`ai:gen:${user.id}`, 5, 600_000) || rateLimit(`ai:gen:day:${user.id}`, 30, DAY);
+    const wait = rateLimit(`ai:gen:${user.id}`, 5, 600_000) || rateLimit(`ai:gen:day:${user.id}`, 30, DAY) || siteQuota();
     if (wait) return tooMany(wait);
     const topic = body.topic as TopicId;
     const rating = asInt(body.rating, 1000, 800, 3500);

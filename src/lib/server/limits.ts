@@ -12,11 +12,20 @@ interface Bucket {
   resetAt: number;
 }
 
-const buckets = new Map<string, Bucket>();
+/**
+ * One map per key family (the part before the first ":"). Anyone can create "ip:"
+ * and "cf:" keys, so they must not be able to push out a signed-in user's daily
+ * quota by filling a shared map.
+ */
+const families = new Map<string, Map<string, Bucket>>();
 const MAX_BUCKETS = 20_000;
 
 /** Fixed window. Returns 0 when allowed, otherwise the seconds to wait. */
 export function rateLimit(key: string, limit: number, windowMs: number, now = Date.now()): number {
+  const family = key.split(":", 1)[0];
+  let buckets = families.get(family);
+  if (!buckets) families.set(family, (buckets = new Map()));
+
   const bucket = buckets.get(key);
   if (bucket && bucket.resetAt > now) {
     if (bucket.count >= limit) return Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
@@ -45,6 +54,28 @@ export function clientIp(headers: Headers, hops = Number(process.env.TRUSTED_PRO
     .filter(Boolean);
   const candidate = chain[chain.length - hops] ?? "";
   return isIP(candidate) ? candidate : null;
+}
+
+/**
+ * What to count an address as. One IPv6 customer owns at least a whole /64, so
+ * limiting single IPv6 addresses limits nothing.
+ */
+export function ipKey(ip: string | null): string {
+  if (!ip) return "unknown";
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1];
+  if (isIP(ip) !== 6) return ip;
+  const [head, tail] = ip.toLowerCase().split("%")[0].split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
+}
+
+/** A positive whole number from the environment, or the fallback. */
+export function envLimit(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
 export type BodyResult = { ok: true; value: unknown } | { ok: false; status: 400 | 413 | 415; message: string };

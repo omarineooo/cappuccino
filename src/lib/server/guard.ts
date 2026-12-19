@@ -1,6 +1,6 @@
 import { createServerClient, parseCookieHeader } from "@supabase/ssr";
 import type { User } from "@supabase/supabase-js";
-import { clientIp, rateLimit } from "./limits";
+import { clientIp, ipKey, rateLimit } from "./limits";
 import { jsonError } from "./sse";
 
 /** Server-only checks shared by the API routes that cost money or CPU. */
@@ -20,7 +20,7 @@ export async function requireUser(request: Request): Promise<User | Response> {
   if (site && site !== "same-origin") return jsonError(403, "forbidden", "Cross-site requests are not allowed.");
 
   // Generous on purpose: a whole lab can share one address.
-  const wait = rateLimit(`ip:${clientIp(request.headers) ?? "unknown"}`, 300, 60_000);
+  const wait = rateLimit(`ip:${ipKey(clientIp(request.headers))}`, 300, 60_000);
   if (wait) return tooMany(wait);
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();

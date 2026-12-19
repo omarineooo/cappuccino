@@ -1,5 +1,5 @@
 import { tooMany } from "@/lib/server/guard";
-import { clientIp, rateLimit } from "@/lib/server/limits";
+import { clientIp, ipKey, rateLimit } from "@/lib/server/limits";
 
 /**
  * GET /api/codeforces/handle?handle=xxx
@@ -38,14 +38,14 @@ export async function GET(request: Request) {
     return Response.json({ found: false, reason: "invalid" }, { status: 400 });
   }
 
-  const wait = rateLimit(`cf:${clientIp(request.headers) ?? "unknown"}`, 15, 60_000);
+  const wait = rateLimit(`cf:${ipKey(clientIp(request.headers))}`, 15, 60_000);
   if (wait) return tooMany(wait);
 
   const hit = cache.get(handle.toLowerCase());
   if (hit && hit.until > Date.now()) return Response.json(hit.answer.body, { status: hit.answer.status });
 
   // Codeforces' own ceiling for this server.
-  const busy = rateLimit("cf:upstream", 30, 60_000);
+  const busy = rateLimit("cfupstream", 30, 60_000);
   if (busy) return tooMany(busy);
 
   let response: Response;
