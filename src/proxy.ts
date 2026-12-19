@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { authAttempt, hasSessionCookie } from "@/lib/server/auth-attempts";
 
 /**
  * Refreshes the Supabase session on every page request and keeps the (app)
@@ -18,6 +19,14 @@ export async function proxy(request: NextRequest) {
 
   let response = NextResponse.next({ request });
 
+  // Without a session cookie Supabase is never asked, so there is nothing to count.
+  const attempt = hasSessionCookie(request.cookies.getAll()) ? authAttempt(request.headers, "session") : null;
+  // Too many made-up sessions from this address: open the page without asking. Pages
+  // hold no private data (RLS and the API routes guard it), and turning the request
+  // away would let one student lock out everybody behind the same address.
+  // This comes before createServerClient, which refreshes an expired session itself.
+  if (attempt?.wait) return response;
+
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll() {
@@ -35,9 +44,11 @@ export async function proxy(request: NextRequest) {
 
   let signedIn = false;
   try {
-    const { data } = await supabase.auth.getUser();
+    const { data, error } = await supabase.auth.getUser();
+    attempt?.done(error);
     signedIn = Boolean(data.user);
   } catch {
+    attempt?.done(null);
     // The session check itself failed (bad config, network). Do not turn every
     // page into a 500: render it and let the page decide what to show.
     return response;

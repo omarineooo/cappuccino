@@ -42,6 +42,12 @@ export function rateLimit(key: string, limit: number, windowMs: number, now = Da
   return 0;
 }
 
+/** Gives back one use taken by rateLimit, for limits that count only failures. */
+export function refund(key: string): void {
+  const bucket = families.get(key.split(":", 1)[0])?.get(key);
+  if (bucket && bucket.count > 0) bucket.count -= 1;
+}
+
 /**
  * The caller's address as seen by our own proxy. Everything to the left of the
  * entry our proxy appended is written by the client, so it is never trusted.
