@@ -1,17 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { CheckCircle2, CircleDot, Search, X } from "lucide-react";
-import type { TopicId } from "@/lib/types";
+import { CheckCircle2, CircleDot, Loader2, Search, X } from "lucide-react";
+import type { Problem, TopicId } from "@/lib/types";
 import { PROBLEMS } from "@/lib/data/problems";
 import { TOPICS } from "@/lib/data/topics";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
-import { cn, rankFor } from "@/lib/utils";
+import { services } from "@/lib/services";
+import { cn, problemHref, rankFor } from "@/lib/utils";
 
 type Status = "all" | "solved" | "tried" | "todo";
+/** How many rows are rendered at once; the rest wait behind "show more". */
+const PAGE = 60;
+
 const BANDS = [
   { id: "all", min: 0, max: 9999, label: "" },
   { id: "800", min: 800, max: 1000, label: "800–1000" },
@@ -30,21 +34,93 @@ export function ProblemsView() {
 
   const level = user?.level ?? null;
 
-  const list = useMemo(() => {
+  // The archive comes from the service (Supabase when it is connected, the
+  // bundled 19 otherwise). PROBLEMS only seeds the first paint and the demo.
+  const [items, setItems] = useState<Problem[]>(PROBLEMS);
+  const [total, setTotal] = useState<number | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const range = useMemo(() => {
+    if (band === "mine") return level != null ? { minRating: level - 100, maxRating: level + 300 } : {};
     const b = BANDS.find((x) => x.id === band);
-    return PROBLEMS.filter((p) => {
-      if (band === "mine" && level != null && (p.rating < level - 100 || p.rating > level + 300)) return false;
-      if (b && (p.rating < b.min || p.rating > b.max)) return false;
-      if (topics.length && !topics.some((t) => p.tags.includes(t))) return false;
-      if (q && !p.title.toLowerCase().includes(q.toLowerCase())) return false;
-      const solved = solvedIds.has(p.id);
-      const tried = triedIds.has(p.id);
-      if (status === "solved" && !solved) return false;
-      if (status === "tried" && (!tried || solved)) return false;
-      if (status === "todo" && tried) return false;
-      return true;
-    }).sort((a, b2) => a.rating - b2.rating);
-  }, [band, topics, q, status, solvedIds, triedIds, level]);
+    return b ? { minRating: b.min, maxRating: b.max } : {};
+  }, [band, level]);
+
+  useEffect(() => {
+    let alive = true;
+    // Typing waits a moment; a filter change goes straight out.
+    const timer = setTimeout(async () => {
+      setLoading(true);
+      try {
+        const query = {
+          ...range,
+          topics: topics.length ? topics : undefined,
+          search: q.trim() || undefined,
+          status,
+          limit: PAGE,
+          offset: 0,
+        };
+        const [rows, count] = await Promise.all([
+          services.problems.list(query),
+          services.problems.count ? services.problems.count(query).catch(() => null) : Promise.resolve(null),
+        ]);
+        if (!alive) return;
+        setItems(rows);
+        setTotal(count);
+      } catch {
+        if (alive) setItems(PROBLEMS);
+      } finally {
+        if (alive) setLoading(false);
+      }
+    }, q ? 250 : 0);
+
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [range, topics, q, status]);
+
+  /** Status depends on this browser's history, so it is applied here. */
+  const list = useMemo(() => {
+    return items
+      .filter((p) => {
+        const solved = solvedIds.has(p.id);
+        const tried = triedIds.has(p.id);
+        if (status === "solved" && !solved) return false;
+        if (status === "tried" && (!tried || solved)) return false;
+        if (status === "todo" && tried) return false;
+        return true;
+      })
+      .sort((a, b2) => a.rating - b2.rating);
+  }, [items, status, solvedIds, triedIds]);
+
+  /** One more page from the service, appended and de-duplicated by id. */
+  const loadMore = async () => {
+    if (loadingMore) return;
+    setLoadingMore(true);
+    try {
+      const query = {
+        ...range,
+        topics: topics.length ? topics : undefined,
+        search: q.trim() || undefined,
+        status,
+        limit: PAGE,
+        offset: items.length,
+      };
+      const rows = await services.problems.list(query);
+      setItems((current) => {
+        const seen = new Set(current.map((p) => p.id));
+        return [...current, ...rows.filter((p) => !seen.has(p.id))];
+      });
+    } catch {
+      /* keep what is on screen; the button stays for another try */
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const hasMore = total != null && items.length < total;
 
   const toggleTopic = (t: TopicId) => setTopics((ts) => (ts.includes(t) ? ts.filter((x) => x !== t) : [...ts, t]));
   const filtered = q || topics.length || band !== "all" || status !== "all";
@@ -108,8 +184,8 @@ export function ProblemsView() {
               {d.problems[s]}
             </Chip>
           ))}
-          <span className="ms-auto text-sm text-muted tabular-nums">
-            {list.length} {d.problems.count}
+          <span className="ms-auto text-sm text-muted tabular-nums" aria-live="polite">
+            {status === "all" ? (total ?? list.length) : list.length} {d.problems.count}
           </span>
         </div>
       </div>
@@ -131,7 +207,7 @@ export function ProblemsView() {
                 className="border-b border-espresso/6 last:border-0"
               >
                 <Link
-                  href={`/problems/${p.id}`}
+                  href={problemHref(p.id)}
                   className="group flex items-center gap-4 px-4 py-4 transition-colors hover:bg-crema/60 sm:px-6"
                 >
                   <span className="w-5 shrink-0" aria-hidden>
@@ -159,7 +235,20 @@ export function ProblemsView() {
             );
           })}
         </AnimatePresence>
-        {list.length === 0 && (
+        {hasMore && (
+          <li className="border-t border-espresso/6 px-4 py-3 text-center sm:px-6">
+            <button
+              type="button"
+              onClick={loadMore}
+              disabled={loadingMore}
+              className="inline-flex items-center gap-2 rounded-full bg-crema-2 px-4 py-2 text-sm font-semibold hover:bg-caramel/40 disabled:opacity-60"
+            >
+              {loadingMore && <Loader2 className="size-4 animate-spin" aria-hidden />}
+              {d.problems.showMore} ({(total ?? 0) - items.length})
+            </button>
+          </li>
+        )}
+        {!loading && list.length === 0 && (
           <li className="flex flex-col items-center gap-3 px-6 py-16 text-center">
             <p className="text-muted">{d.problems.empty}</p>
             {filtered && (

@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Lock } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
-import { cn, rankFor } from "@/lib/utils";
+import { cn, problemHref, rankFor } from "@/lib/utils";
 import { VerdictBadge } from "@/components/ui/Verdict";
 import { TimeAgo } from "@/components/ui/TimeAgo";
 import { ButtonLink } from "@/components/ui/Button";
@@ -65,7 +65,7 @@ export function HistoryView() {
                 className="border-b border-espresso/6 last:border-0"
               >
                 <Link
-                  href={s.source === "barista" ? `/barista/${s.problemId}` : `/problems/${s.problemId}`}
+                  href={s.source === "barista" ? `/barista/${s.problemId}` : problemHref(s.problemId)}
                   className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-4 transition-colors hover:bg-crema/60 sm:flex-nowrap"
                 >
                   <span className="min-w-0 flex-1">

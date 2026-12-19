@@ -29,6 +29,23 @@ export function dayKey(date = new Date()) {
 /** Arabic letters are not allowed in submitted code (product rule). */
 export const ARABIC_RE = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
 
+/**
+ * Archive ids look like "465/A", so the slash has to be encoded or the router
+ * reads it as another path segment. Plain ids ("cf-800-a") are unchanged.
+ */
+export function problemHref(id: string) {
+  return `/problems/${encodeURIComponent(id)}`;
+}
+
+/** Route params arrive decoded; a stray "%" would throw, so decode defensively. */
+export function safeDecode(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 export function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n));
 }

@@ -219,6 +219,7 @@ const en = {
     clear: "Clear filters",
     count: "problems",
     atLevel: "At my level",
+    showMore: "Show more",
   },
   solve: {
     statement: "Statement",
@@ -245,6 +246,7 @@ const en = {
     askWhy: "Ask Barista why",
     chat: "Discuss",
     arabicBlocked: "Code must be in English. Remove Arabic characters to submit.",
+    judgeFailed: "The judge could not run this. Try again.",
     demoJudge: "Demo judge. Real judging connects later.",
     lang: "Language",
     reset: "Reset code",

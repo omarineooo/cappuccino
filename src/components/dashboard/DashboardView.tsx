@@ -7,7 +7,7 @@ import { ArrowUpRight, Flame } from "lucide-react";
 import { PROBLEMS } from "@/lib/data/problems";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
-import { rankFor } from "@/lib/utils";
+import { problemHref, rankFor } from "@/lib/utils";
 import { ButtonLink } from "@/components/ui/Button";
 import { VerdictBadge } from "@/components/ui/Verdict";
 import { SkillRadar } from "@/components/widgets/SkillRadar";
@@ -137,7 +137,7 @@ export function DashboardView() {
           <ul className="mt-5 space-y-2">
             {next.map((p) => (
               <li key={p.id}>
-                <Link href={`/problems/${p.id}`} className="group flex items-center justify-between gap-3 rounded-2xl bg-crema/60 px-4 py-3.5 transition-colors hover:bg-crema-2">
+                <Link href={problemHref(p.id)} className="group flex items-center justify-between gap-3 rounded-2xl bg-crema/60 px-4 py-3.5 transition-colors hover:bg-crema-2">
                   <span className="min-w-0">
                     <span className="block truncate font-semibold">{p.title}</span>
                     <span className="text-xs text-muted">{d.topics[p.tags[0]]}</span>
@@ -188,7 +188,7 @@ export function DashboardView() {
             <ul className="mt-4 divide-y divide-espresso/6">
               {submissions.slice(0, 5).map((s) => (
                 <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                  <Link href={s.source === "barista" ? `/barista/${s.problemId}` : `/problems/${s.problemId}`} className="font-semibold hover:text-mocha">
+                  <Link href={s.source === "barista" ? `/barista/${s.problemId}` : problemHref(s.problemId)} className="font-semibold hover:text-mocha">
                     {s.problemTitle}
                   </Link>
                   <span className="flex items-center gap-3 text-sm">

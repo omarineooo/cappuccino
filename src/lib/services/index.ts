@@ -3,6 +3,7 @@ import { mockAi, mockAuth, mockJudge, mockProblems, mockProfile } from "./mock";
 import { isSupabaseConfigured } from "@/lib/supabase/client";
 import { supabaseAuth } from "./supabase/auth";
 import { supabaseProfile } from "./supabase/profile";
+import { supabaseProblems } from "./supabase/problems";
 import { liveCodeforces } from "./codeforces";
 
 /**
@@ -25,7 +26,7 @@ export const services: {
 } = {
   auth: isSupabaseConfigured ? supabaseAuth : mockAuth,
   profile: isSupabaseConfigured ? supabaseProfile : mockProfile,
-  problems: mockProblems,
+  problems: isSupabaseConfigured ? supabaseProblems : mockProblems,
   judge: mockJudge,
   codeforces: liveCodeforces,
   ai: mockAi,

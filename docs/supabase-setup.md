@@ -74,6 +74,51 @@ If a sign-up fails, the dashboard shows the reason under
   in again, then calls `updateUser({ password })`. That also satisfies Supabase's
   "Secure password change" setting, so it can stay on.
 
+## Importing the problems
+
+`public.problems` is filled by one script, `scripts/import-problems.mjs`. It needs
+the same `.env.local` (it reads `SUPABASE_URL` or `NEXT_PUBLIC_SUPABASE_URL`, plus
+`SUPABASE_SERVICE_ROLE_KEY`).
+
+```bash
+node scripts/import-problems.mjs            # everything that fits the budget
+node scripts/import-problems.mjs --limit 50 # a quick check
+node scripts/import-problems.mjs --dry-run  # fetch and map, write nothing
+```
+
+Other flags: `--max-bytes` (default 350 MB of payload), `--batch` (default 20),
+`--source dataset|codeforces`, `--metadata-only`.
+
+What a good run prints:
+
+```
+Source: Hugging Face dataset open-r1/codeforces (filter API)
+Budget: ~350.0 MB of payload (Supabase free tier is 500 MB)
+
+[batch 1] 20 problems · 20 total · 287 tests · ~1.4 MB · skipped 0 · rating 800-999
+...
+Imported 2890 problems and 61240 tests in 145 batches.
+Estimated payload written: ~348.2 MB.
+Skipped 94: no tests 71, no statement 20, interactive 3.
+Stopped in the 1500-1699 rating band: the next problem (1618/C) needs 4.1 MB and only 0.4 MB of the 350.0 MB budget is left.
+Done in 214s.
+```
+
+Three things worth knowing:
+
+- The dataset's `/rows` endpoint currently answers "Scan size limit exceeded"
+  (its parquet files have no page index). The script says so and switches to
+  `/filter` on the same dataset, which pages the same rows. If both are down it
+  falls back to the Codeforces problemset API, which has no statements or tests;
+  by default it then imports nothing (the rule is to skip problems without a
+  statement or tests) and tells you to re-run later or use `--metadata-only`.
+- The full dataset is about 1.2 GB of text, which does not fit the free tier.
+  The script imports easiest-first and stops at the budget, naming the problem
+  and the rating band where it stopped. Re-run with a higher `--max-bytes` after
+  raising the plan, or leave it: everything under roughly 1500 is in.
+- `problem_tests` is readable only with the service role. That is deliberate:
+  the expected outputs must never reach a browser, so judging stays on the server.
+
 ## Common messages
 
 | Message | Cause |
@@ -95,3 +140,12 @@ If a sign-up fails, the dashboard shows the reason under
 5. **Authentication → Emails → Confirm signup**: ضيف `{{ .Token }}` في القالب. القالب الافتراضي بيبعت لينك بس، من غير الكود.
 6. يفضل تحط SMTP خاص بك، لأن إيميل Supabase الافتراضي محدود (رسالتين في الساعة) وبيقع في الـ spam.
 7. جرّب تسجيل حساب بإيميلك، وبعدها هتلاقي الكود في الإيميل، وسجل الدخول بيتسجل في صفحتك.
+
+### المسائل (import)
+بعد ما تشغّل `supabase/schema.sql`، شغّل في PowerShell من فولدر المشروع:
+
+```
+node scripts/import-problems.mjs
+```
+
+بيقرا المفاتيح من `.env.local` لوحده، وبيبدأ بأسهل المسائل، وبيقف لوحده قبل ما يعدّي 350 ميجا (الخطة المجانية 500). لو عايز تجربه الأول: `node scripts/import-problems.mjs --dry-run --limit 20`.

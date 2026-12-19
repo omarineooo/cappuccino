@@ -26,7 +26,7 @@ import { useApp } from "@/lib/store/AppStore";
 import { services } from "@/lib/services";
 import type { ProfileData } from "@/lib/services";
 import type { UserProfile } from "@/lib/types";
-import { cn, rankFor } from "@/lib/utils";
+import { cn, problemHref, rankFor } from "@/lib/utils";
 
 const fade = (i: number) => ({
   initial: { opacity: 0, y: 18 },
@@ -278,7 +278,7 @@ export function ProfileView() {
               {submissions.slice(0, 12).map((s) => (
                 <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-3">
                   <Link
-                    href={s.source === "barista" ? `/barista/${s.problemId}` : `/problems/${s.problemId}`}
+                    href={s.source === "barista" ? `/barista/${s.problemId}` : problemHref(s.problemId)}
                     className="min-w-0 flex-1 truncate font-semibold hover:text-mocha"
                   >
                     {s.problemTitle}

@@ -85,11 +85,18 @@ export interface ProblemQuery {
   maxRating?: number;
   topics?: TopicId[];
   search?: string;
+  /** Optional: only used when a backend can filter by the user's own progress. */
+  status?: "all" | "solved" | "tried" | "todo";
+  /** Optional paging; a backend that ignores them still returns a full list. */
+  limit?: number;
+  offset?: number;
 }
 
 export interface ProblemService {
   list(query?: ProblemQuery): Promise<Problem[]>;
   get(id: string): Promise<Problem | undefined>;
+  /** Optional: the real total for a query, so the count line is not just the page size. */
+  count?(query?: ProblemQuery): Promise<number>;
 }
 
 export interface JudgeRequest {

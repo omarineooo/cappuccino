@@ -6,6 +6,7 @@ import { Clock, Cpu, ExternalLink, Lock, Lightbulb } from "lucide-react";
 import type { Problem } from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn, rankFor } from "@/lib/utils";
+import { MathText } from "./MathText";
 
 export function ProblemStatement({ problem, showSteps = true }: { problem: Problem; showSteps?: boolean }) {
   const { d } = useI18n();
@@ -55,15 +56,21 @@ export function ProblemStatement({ problem, showSteps = true }: { problem: Probl
         </div>
       </header>
 
-      <p className="text-[1.02rem] leading-relaxed">{problem.statement}</p>
+      <div className="text-[1.02rem] leading-relaxed whitespace-pre-line">
+        <MathText text={problem.statement} />
+      </div>
 
       <section>
         <h2 className="mb-1.5 font-bold">{d.solve.input}</h2>
-        <p className="leading-relaxed text-espresso/85">{problem.inputFormat}</p>
+        <div className="leading-relaxed text-espresso/85 whitespace-pre-line">
+          <MathText text={problem.inputFormat} />
+        </div>
       </section>
       <section>
         <h2 className="mb-1.5 font-bold">{d.solve.output}</h2>
-        <p className="leading-relaxed text-espresso/85">{problem.outputFormat}</p>
+        <div className="leading-relaxed text-espresso/85 whitespace-pre-line">
+          <MathText text={problem.outputFormat} />
+        </div>
       </section>
 
       <section>
@@ -73,11 +80,15 @@ export function ProblemStatement({ problem, showSteps = true }: { problem: Probl
             <div key={i} className="grid overflow-hidden rounded-xl bg-white shadow-[inset_0_0_0_1px_rgb(53_37_31/0.08)] sm:grid-cols-2">
               <div className="border-b border-espresso/8 p-3 sm:border-e sm:border-b-0">
                 <p className="mb-1 text-xs font-semibold text-muted">{d.solve.input}</p>
-                <pre className="code text-sm whitespace-pre-wrap">{s.input}</pre>
+                <pre className="code text-sm whitespace-pre-wrap">
+                  <MathText text={s.input} />
+                </pre>
               </div>
               <div className="p-3">
                 <p className="mb-1 text-xs font-semibold text-muted">{d.solve.output}</p>
-                <pre className="code text-sm whitespace-pre-wrap">{s.output}</pre>
+                <pre className="code text-sm whitespace-pre-wrap">
+                  <MathText text={s.output} />
+                </pre>
               </div>
             </div>
           ))}
@@ -87,7 +98,9 @@ export function ProblemStatement({ problem, showSteps = true }: { problem: Probl
       {problem.note && (
         <section>
           <h2 className="mb-1.5 font-bold">{d.solve.note}</h2>
-          <p className="text-espresso/85">{problem.note}</p>
+          <div className="text-espresso/85 whitespace-pre-line">
+            <MathText text={problem.note} />
+          </div>
         </section>
       )}
 
