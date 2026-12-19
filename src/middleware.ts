@@ -9,7 +9,7 @@ import { createServerClient } from "@supabase/ssr";
  * behaves exactly as it did before.
  */
 
-const PROTECTED = ["/dashboard", "/problems", "/history", "/barista", "/placement"];
+const PROTECTED = ["/dashboard", "/problems", "/history", "/barista", "/placement", "/profile"];
 
 export async function middleware(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -50,14 +50,26 @@ export async function middleware(request: NextRequest) {
     const redirect = request.nextUrl.clone();
     redirect.pathname = "/auth";
     redirect.search = "";
-    return NextResponse.redirect(redirect);
+    const away = NextResponse.redirect(redirect);
+    // Keep whatever the session check changed (e.g. cleared an expired cookie).
+    response.cookies.getAll().forEach((cookie) => away.cookies.set(cookie));
+    return away;
   }
 
   return response;
 }
 
 export const config = {
-  // Pages only: static assets and /api routes are skipped (the routes check the
+  // The protected routes are listed by name so that a dot in the path (an id such
+  // as "a.b") cannot skip the check. The last entry is every other page: static assets and /api routes are skipped (the routes check the
   // session themselves where it matters).
-  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)"],
+  matcher: [
+    "/dashboard/:path*",
+    "/problems/:path*",
+    "/history/:path*",
+    "/barista/:path*",
+    "/placement/:path*",
+    "/profile/:path*",
+    "/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)",
+  ],
 };

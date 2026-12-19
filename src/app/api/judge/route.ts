@@ -1,6 +1,11 @@
-import { eventStream, jsonError } from "@/lib/server/sse";
+import { randomUUID } from "node:crypto";
+import { getProblem } from "@/lib/data/problems";
+import { requireUser, tooMany } from "@/lib/server/guard";
+import { rateLimit, readJson } from "@/lib/server/limits";
+import { PublicError, eventStream, jsonError } from "@/lib/server/sse";
 import type { JudgeRequestBody, JudgeStreamEvent } from "@/lib/services/protocol";
-import type { JudgeResult, Language, Problem, Verdict } from "@/lib/types";
+import { createAdminClient } from "@/lib/supabase/admin";
+import type { JudgeResult, Language, Verdict } from "@/lib/types";
 
 /**
  * POST /api/judge - runs a submission on Judge0 and streams progress back.
@@ -10,12 +15,16 @@ import type { JudgeResult, Language, Problem, Verdict } from "@/lib/types";
  *            { type: "progress", test, total }  … one per test, then
  *            { type: "result", result: JudgeResult }   or { type: "error", message }
  *
+ * Signed-in users only, one run at a time.
  * The browser never sees JUDGE0_URL or JUDGE0_AUTH_TOKEN.
  */
 
 export const maxDuration = 60;
 
 const MAX_CODE_BYTES = 64_000;
+const MAX_SAMPLE_CHARS = 10_000;
+const MAX_BODY_BYTES = 400_000;
+const MAX_RUN_MS = 55_000;
 
 /** Judge0 CE language ids; override with JUDGE0_LANG_CPP / _PYTHON / _JAVA. */
 const DEFAULT_LANGUAGE_IDS: Record<Language, number> = { cpp: 54, python: 71, java: 62 };
@@ -64,36 +73,89 @@ function languageId(language: Language): number {
   return Number.isInteger(override) && override > 0 ? override : DEFAULT_LANGUAGE_IDS[language];
 }
 
-/**
- * Full runs use the hidden tests stored in Supabase when they exist; otherwise
- * every run judges the statement samples (the dataset import is a separate step).
- */
-async function loadTests(problem: Problem, mode: "samples" | "full"): Promise<TestCase[]> {
-  if (mode === "full") {
-    const hidden = await hiddenTests(problem.id);
-    if (hidden.length) return hidden;
-  }
-  return problem.samples.map((s) => ({ input: s.input, output: s.output }));
+interface JudgeProblem {
+  id: string;
+  title: string;
+  source: "codeforces" | "barista";
+  rating: number;
+  timeLimitSec: number;
+  memoryLimitMb: number;
+  samples: TestCase[];
 }
 
-async function hiddenTests(problemId: string): Promise<TestCase[]> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!url || !serviceKey) return [];
+const clampNumber = (value: unknown, fallback: number, min: number, max: number) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(min, n)) : fallback;
+};
 
-  try {
-    const { createClient } = await import("@supabase/supabase-js");
-    const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+/** Keeps well-formed samples only. */
+function toSamples(value: unknown): TestCase[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((sample: { input?: unknown; output?: unknown } | null) =>
+    typeof sample?.input === "string" && typeof sample.output === "string" ? [{ input: sample.input, output: sample.output }] : [],
+  );
+}
+
+/**
+ * Limits and tests come from our own data, never from the request. The one
+ * exception is a Barista problem, which exists only in the user's browser: it
+ * gets small hard caps and is never stored as a verified result.
+ */
+async function resolveProblem(id: string, custom: JudgeRequestBody["custom"]): Promise<JudgeProblem | null> {
+  const db = createAdminClient();
+  if (db) {
+    const { data, error } = await db
+      .from("problems")
+      .select("id, title, source, rating, samples, time_limit_sec, memory_limit_mb")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) console.error("[judge] problem lookup", error.message);
+    if (data) {
+      return {
+        id,
+        title: data.title ?? "",
+        source: data.source === "barista" ? "barista" : "codeforces",
+        rating: data.rating ?? 0,
+        timeLimitSec: clampNumber(data.time_limit_sec, 1, 1, 15),
+        memoryLimitMb: clampNumber(data.memory_limit_mb, 256, 16, 512),
+        samples: toSamples(data.samples),
+      };
+    }
+  }
+
+  const bundled = getProblem(id);
+  if (bundled) return { ...bundled, samples: toSamples(bundled.samples) };
+
+  if (!custom || typeof custom !== "object") return null;
+  const samples = toSamples(custom.samples);
+  if (!samples.length || samples.length > 3) return null;
+  if (samples.some((s) => s.input.length > MAX_SAMPLE_CHARS || s.output.length > MAX_SAMPLE_CHARS)) return null;
+  return {
+    id,
+    title: typeof custom.title === "string" ? custom.title.slice(0, 120) : "",
+    source: "barista",
+    rating: Math.round(clampNumber(custom.rating, 800, 800, 3500)),
+    timeLimitSec: clampNumber(custom.timeLimitSec, 1, 1, 5),
+    memoryLimitMb: clampNumber(custom.memoryLimitMb, 256, 64, 512),
+    samples,
+  };
+}
+
+/** Full runs use the hidden tests when they exist; otherwise the statement samples. */
+async function loadTests(problem: JudgeProblem, mode: "samples" | "full"): Promise<TestCase[]> {
+  const db = mode === "full" ? createAdminClient() : null;
+  if (db) {
     const { data, error } = await db
       .from("problem_tests")
       .select("input, output")
-      .eq("problem_id", problemId)
+      .eq("problem_id", problem.id)
       .order("position", { ascending: true });
-    if (error || !data) return [];
-    return data.filter((row) => typeof row.input === "string" && typeof row.output === "string") as TestCase[];
-  } catch {
-    return [];
+    // Judging on the samples instead would hand out a false "accepted".
+    if (error) throw new Error(`Hidden tests could not be read: ${error.message}`);
+    const hidden = toSamples(data);
+    if (hidden.length) return hidden;
   }
+  return problem.samples;
 }
 
 async function submit(base: string, token: string | undefined, payload: Record<string, unknown>): Promise<Judge0Submission> {
@@ -147,91 +209,90 @@ function outputMatches(actual: string | null | undefined, expected: string) {
 }
 
 /**
- * Best effort: keeps a copy of the run in Supabase for a signed-in user.
- * It never fails the judge response.
+ * Stores the run with the service role, the only writer allowed to set
+ * `verified`. Returns the row id, or undefined when nothing was written: a
+ * storage problem must not change the verdict.
  */
-async function saveSubmission(request: Request, body: JudgeRequestBody, result: JudgeResult) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-  if (!url || !anonKey) return;
-
-  try {
-    const { createServerClient } = await import("@supabase/ssr");
-    const cookieHeader = request.headers.get("cookie") ?? "";
-    const supabase = createServerClient(url, anonKey, {
-      cookies: {
-        getAll: () =>
-          cookieHeader
-            .split(";")
-            .map((part) => part.trim())
-            .filter(Boolean)
-            .map((part) => {
-              const at = part.indexOf("=");
-              return { name: part.slice(0, at), value: part.slice(at + 1) };
-            }),
-        setAll: () => {
-          // A judge run never needs to rotate the session cookie.
-        },
-      },
-    });
-
-    const { data } = await supabase.auth.getUser();
-    if (!data.user) return;
-
-    await supabase.from("submissions").insert({
-      user_id: data.user.id,
-      problem_id: body.problem.id,
-      problem_title: body.problem.title,
-      source: body.problem.source,
-      rating: body.problem.rating,
-      language: body.language,
-      code: body.code.slice(0, MAX_CODE_BYTES),
-      verdict: result.verdict,
-      passed_tests: result.passedTests,
-      total_tests: result.totalTests,
-      failed_test: result.failedTest ?? null,
-      time_ms: result.timeMs,
-      memory_kb: result.memoryKb,
-      compile_output: result.compileOutput ?? null,
-    });
-  } catch {
-    // Storage is a convenience: a failed insert must not change the verdict.
+async function saveSubmission(
+  userId: string,
+  problem: JudgeProblem,
+  language: Language,
+  code: string,
+  result: JudgeResult,
+): Promise<string | undefined> {
+  const db = createAdminClient();
+  if (!db) return undefined;
+  const id = `run_${randomUUID()}`;
+  const { error } = await db.from("submissions").insert({
+    id,
+    user_id: userId,
+    problem_id: problem.id,
+    problem_title: problem.title,
+    source: problem.source,
+    rating: problem.rating,
+    language,
+    code,
+    verdict: result.verdict,
+    passed_tests: result.passedTests,
+    total_tests: result.totalTests,
+    failed_test: result.failedTest ?? null,
+    time_ms: result.timeMs,
+    memory_kb: result.memoryKb,
+    verified: problem.source !== "barista",
+  });
+  if (error) {
+    console.error("[judge] submission not stored", error.message);
+    return undefined;
   }
+  return id;
 }
+
+/** Users with a run in progress: one at a time each. */
+const active = new Set<string>();
 
 export async function POST(request: Request) {
   const base = judge0Url();
   if (!base) return jsonError(503, "not_configured", "Judge0 is not configured on the server.");
 
-  let body: JudgeRequestBody;
-  try {
-    body = (await request.json()) as JudgeRequestBody;
-  } catch {
-    return jsonError(400, "bad_request", "The request body must be JSON.");
-  }
+  const user = await requireUser(request);
+  if (user instanceof Response) return user;
 
-  const { problem, language, code, mode } = body ?? ({} as JudgeRequestBody);
-  if (!problem || typeof problem.id !== "string" || !Array.isArray(problem.samples)) {
+  const read = await readJson(request, MAX_BODY_BYTES);
+  if (!read.ok) return jsonError(read.status, read.status === 413 ? "too_large" : "bad_request", read.message);
+
+  const { problemId, language, code, mode, record, custom } = (read.value ?? {}) as Partial<JudgeRequestBody>;
+  if (typeof problemId !== "string" || !/^[\w./-]{1,64}$/.test(problemId)) {
     return jsonError(400, "bad_request", "A problem is required.");
   }
   if (typeof code !== "string" || !code.trim()) {
     return jsonError(400, "bad_request", "Source code is required.");
   }
-  if (code.length > MAX_CODE_BYTES) {
+  if (Buffer.byteLength(code) > MAX_CODE_BYTES) {
     return jsonError(413, "too_large", "Source code is larger than 64 KB.");
   }
   if (language !== "cpp" && language !== "python" && language !== "java") {
     return jsonError(400, "bad_request", "Unknown language.");
   }
 
-  const runMode: "samples" | "full" = mode === "full" ? "full" : "samples";
-  const tests = await loadTests(problem, runMode);
-  if (!tests.length) return jsonError(400, "bad_request", "This problem has no tests to run.");
+  const wait = rateLimit(`judge:${user.id}`, 10, 60_000);
+  if (wait) return tooMany(wait);
+
+  const problem = await resolveProblem(problemId, custom);
+  if (!problem) return jsonError(400, "bad_request", "Unknown problem.");
 
   const token = judge0Token();
   const id = languageId(language);
 
+  // Checked and taken with no await in between, so two requests cannot both pass.
+  if (active.has(user.id)) return tooMany(5);
+  active.add(user.id);
+
   return eventStream(async (send) => {
+    try {
+    const tests = await loadTests(problem, mode === "full" ? "full" : "samples");
+    if (!tests.length) throw new PublicError("This problem has no tests to run.");
+    const deadline = Date.now() + MAX_RUN_MS;
+
     let passed = 0;
     let failedTest: number | undefined;
     let verdict: Verdict = "accepted";
@@ -240,6 +301,9 @@ export async function POST(request: Request) {
     let memoryKb = 0;
 
     for (let index = 0; index < tests.length; index++) {
+      // The tab is gone: stop spending judge time on it.
+      if (request.signal.aborted) return;
+      if (Date.now() > deadline) throw new PublicError("Judging took too long. Try again.");
       const test = index + 1;
       send({ type: "progress", test, total: tests.length } satisfies JudgeStreamEvent);
 
@@ -248,9 +312,9 @@ export async function POST(request: Request) {
         language_id: id,
         stdin: tests[index].input,
         expected_output: tests[index].output,
-        cpu_time_limit: problem.timeLimitSec || 1,
-        wall_time_limit: Math.max(5, (problem.timeLimitSec || 1) * 3),
-        memory_limit: (problem.memoryLimitMb || 256) * 1024,
+        cpu_time_limit: problem.timeLimitSec,
+        wall_time_limit: Math.max(5, problem.timeLimitSec * 3),
+        memory_limit: problem.memoryLimitMb * 1024,
         enable_per_process_and_thread_time_limit: false,
       });
       const run = await waitFor(base, token, submitted);
@@ -294,9 +358,12 @@ export async function POST(request: Request) {
       ...(compileOutput ? { compileOutput } : {}),
     };
 
+    if (record === true && mode === "full") {
+      result.submissionId = await saveSubmission(user.id, problem, language, code, result);
+    }
     send({ type: "result", result } satisfies JudgeStreamEvent);
-
-    // Storage is best effort: the verdict is already on its way to the browser.
-    await saveSubmission(request, body, result);
+    } finally {
+      active.delete(user.id);
+    }
   });
 }

@@ -12,10 +12,22 @@ import { mockJudge } from "./mock/judge";
 export const judge0Judge: JudgeService = {
   async judge(req, onProgress) {
     const body: JudgeRequestBody = {
-      problem: req.problem,
+      problemId: req.problem.id,
       language: req.language,
       code: req.code,
       mode: req.mode,
+      record: req.record,
+      ...(req.problem.source === "barista"
+        ? {
+            custom: {
+              title: req.problem.title,
+              rating: req.problem.rating,
+              samples: req.problem.samples,
+              timeLimitSec: req.problem.timeLimitSec,
+              memoryLimitMb: req.problem.memoryLimitMb,
+            },
+          }
+        : {}),
     };
 
     const post = () =>

@@ -83,7 +83,7 @@ export function SolveWorkspace({
     setError(null);
     setTab("code");
     setJudge({ phase: "running", test: 0, total: judgeMode === "samples" ? problem.samples.length : 1, mode: judgeMode });
-    const result = await services.judge.judge({ problem, language: lang, code, mode: judgeMode }, (test, total) =>
+    const result = await services.judge.judge({ problem, language: lang, code, mode: judgeMode, record: judgeMode === "full" && !placement }, (test, total) =>
       setJudge({ phase: "running", test, total, mode: judgeMode }),
     );
     const diagnosis = diagnose(result, problem);
@@ -95,7 +95,7 @@ export function SolveWorkspace({
       // out of history, stats, the skill map and the streak.
       if (!placement) {
         addSubmission({
-          id: uid("sub"),
+          id: result.submissionId ?? uid("sub"),
           problemId: problem.id,
           problemTitle: problem.title,
           source: problem.source,

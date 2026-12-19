@@ -12,10 +12,15 @@ const HEADERS = {
   "x-accel-buffering": "no",
 } as const;
 
+/** An error whose message was written by us and is safe to show. */
+export class PublicError extends Error {}
+
 /**
  * Wraps a producer in a `text/event-stream` response. The producer pushes events
  * with `send`, and anything it throws becomes a final `{ type: "error" }` event,
- * so the browser always sees a reason instead of a broken stream.
+ * so the browser always sees a reason instead of a broken stream. Only PublicError
+ * messages are sent as written: anything else may quote an upstream service (its
+ * address, part of a key), so it goes to the server log.
  */
 export function eventStream(run: (send: (event: unknown) => void) => Promise<void>): Response {
   const encoder = new TextEncoder();
@@ -36,7 +41,11 @@ export function eventStream(run: (send: (event: unknown) => void) => Promise<voi
       try {
         await run(send);
       } catch (error) {
-        send({ type: "error", message: error instanceof Error ? error.message : "Unexpected server error." });
+        if (!(error instanceof PublicError)) console.error("[api stream]", error);
+        send({
+          type: "error",
+          message: error instanceof PublicError ? error.message : "The service is unavailable right now. Try again in a moment.",
+        });
       } finally {
         open = false;
         try {
@@ -53,8 +62,4 @@ export function eventStream(run: (send: (event: unknown) => void) => Promise<voi
 
 export function jsonError(status: number, error: ApiErrorBody["error"], message?: string): Response {
   return Response.json({ error, message } satisfies ApiErrorBody, { status });
-}
-
-export function errorMessage(error: unknown, fallback = "Unexpected server error."): string {
-  return error instanceof Error && error.message ? error.message : fallback;
 }

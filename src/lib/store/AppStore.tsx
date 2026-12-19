@@ -29,6 +29,17 @@ const EMPTY: PersistedState = { user: null, submissions: [], brewed: [], solvedD
 const store = createPersistentStore<PersistedState>("cappuccino.state.v1", EMPTY, (raw) => ({ ...EMPTY, ...JSON.parse(raw) }));
 const setState = store.set;
 
+/** Code drafts belong to the account that typed them (keys: see SolveWorkspace). */
+function clearDrafts() {
+  try {
+    Object.keys(window.localStorage)
+      .filter((key) => key.startsWith("cappuccino.draft."))
+      .forEach((key) => window.localStorage.removeItem(key));
+  } catch {
+    /* storage blocked: nothing was saved either */
+  }
+}
+
 interface AppStoreValue extends PersistedState {
   ready: boolean;
   setUser: (u: UserProfile | null) => void;
@@ -79,7 +90,11 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         if (!alive) return;
         const current = store.read();
         if (remote) {
-          if (!current.user || current.user.id !== remote.id || current.user.level !== remote.level) {
+          if (current.user && UUID_RE.test(current.user.id) && current.user.id !== remote.id) {
+            // Another account was used on this browser: none of its data carries over.
+            clearDrafts();
+            setState({ ...EMPTY, user: remote });
+          } else if (!current.user || current.user.id !== remote.id || current.user.level !== remote.level) {
             setState((s) => ({ ...s, user: { ...remote, level: remote.level ?? s.user?.level ?? null } }));
           }
         } else if (current.user && UUID_RE.test(current.user.id)) {
@@ -113,7 +128,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     void services.profile.saveSubmission(sub);
   }, []);
   const addBrewed = useCallback((p: Problem) => setState((s) => ({ ...s, brewed: [p, ...s.brewed] })), []);
-  const signOut = useCallback(() => setState(EMPTY), []);
+  const signOut = useCallback(() => {
+    clearDrafts();
+    setState(EMPTY);
+  }, []);
 
   const value = useMemo<AppStoreValue>(() => {
     const solvedIds = new Set(state.submissions.filter((s) => s.result.verdict === "accepted").map((s) => s.problemId));

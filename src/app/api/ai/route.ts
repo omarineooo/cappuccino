@@ -1,5 +1,8 @@
-import { eventStream, jsonError } from "@/lib/server/sse";
-import type { AiRequestBody, AiStreamEvent } from "@/lib/services/protocol";
+import { TOPICS } from "@/lib/data/topics";
+import { requireUser, tooMany } from "@/lib/server/guard";
+import { rateLimit, readJson } from "@/lib/server/limits";
+import { PublicError, eventStream, jsonError } from "@/lib/server/sse";
+import type { AiStreamEvent } from "@/lib/services/protocol";
 import type { Problem, TopicId } from "@/lib/types";
 import { uid } from "@/lib/utils";
 
@@ -11,6 +14,8 @@ import { uid } from "@/lib/utils";
  *
  * Any OpenAI-compatible endpoint works: set AI_API_KEY, AI_MODEL and
  * (optionally) AI_BASE_URL. The key never reaches the browser.
+ *
+ * Signed-in users only, with per-user quotas: every call costs money.
  */
 
 export const maxDuration = 60;
@@ -38,35 +43,56 @@ Rules:
 - Keep Codeforces terms in English (Accepted, Wrong Answer, TLE, greedy, long long, prefix sums).
 - Plain prose, no headings, no emoji.`;
 
-function chatMessages(body: Extract<AiRequestBody, { action: "chat" }>) {
-  const { problem, code, result, locale } = body.context;
+const MAX_BODY_BYTES = 256_000;
+const DAY = 86_400_000;
+const TOPIC_IDS = new Set<string>(TOPICS.map((t) => t.id));
+
+type Raw = Record<string, unknown>;
+const asObject = (value: unknown): Raw => (value && typeof value === "object" && !Array.isArray(value) ? (value as Raw) : {});
+
+/** Builds the prompt from known fields only: every one is type-checked and clipped. */
+function chatMessages(body: Raw) {
+  const context = asObject(body.context);
+  const problem = asObject(context.problem);
+  const result = asObject(context.result);
+  const sample = asObject(Array.isArray(problem.samples) ? problem.samples[0] : undefined);
+  const tags = (Array.isArray(problem.tags) ? problem.tags : []).filter((tag) => TOPIC_IDS.has(String(tag))).slice(0, 12);
   const facts: string[] = [];
-  if (problem) {
-    facts.push(`Problem: ${problem.title} (rating ${problem.rating}, tags: ${problem.tags.join(", ")}).`);
-    facts.push(`Statement: ${clip(problem.statement, 1800)}`);
-    if (problem.samples.length) {
-      facts.push(`First sample input: ${clip(problem.samples[0].input, 400)} → expected output: ${clip(problem.samples[0].output, 400)}`);
-    }
+  const title = asText(problem.title, 200);
+  if (title) {
+    facts.push(`Problem: ${title} (rating ${asInt(problem.rating, 0, 0, 4000)}, tags: ${tags.join(", ")}).`);
+    facts.push(`Statement: ${asText(problem.statement, 1800) ?? ""}`);
+    const input = asText(sample.input, 400);
+    const output = asText(sample.output, 400);
+    if (output) facts.push(`First sample input: ${input ?? ""} → expected output: ${output}`);
   }
-  if (code?.trim()) facts.push(`The student's current code:\n\`\`\`\n${clip(code, 3500)}\n\`\`\``);
-  if (result) {
+  const code = asText(context.code, 3500);
+  if (code) facts.push(`The student's current code:\n\`\`\`\n${code}\n\`\`\``);
+  const verdict = asText(result.verdict, 40);
+  if (verdict) {
+    const failed = asInt(result.failedTest, 0, 0, 100_000);
     facts.push(
-      `Last run: ${result.verdict}, ${result.passedTests}/${result.totalTests} tests passed${
-        result.failedTest ? `, stopped at test ${result.failedTest}` : ""
+      `Last run: ${verdict}, ${asInt(result.passedTests, 0, 0, 100_000)}/${asInt(result.totalTests, 0, 0, 100_000)} tests passed${
+        failed ? `, stopped at test ${failed}` : ""
       }.`,
     );
-    if (result.compileOutput) facts.push(`Compiler said: ${clip(result.compileOutput, 600)}`);
+    const compiler = asText(result.compileOutput, 600);
+    if (compiler) facts.push(`Compiler said: ${compiler}`);
   }
 
-  const messages = body.messages
-    .filter((m) => m.content.trim())
+  // "system" is ours alone: any other role than these two is dropped.
+  const messages = (Array.isArray(body.messages) ? body.messages : [])
     .slice(-12)
-    .map((m) => ({ role: m.role, content: clip(m.content, 2000) }));
+    .map(asObject)
+    .flatMap((m) => {
+      const content = asText(m.content, 2000);
+      return content && (m.role === "user" || m.role === "assistant") ? [{ role: m.role as string, content }] : [];
+    });
 
   return [
     {
       role: "system",
-      content: `${SYSTEM_CHAT}\n\nAnswer in ${locale === "ar" ? "Egyptian-friendly Modern Standard Arabic" : "English"}.\n\n${
+      content: `${SYSTEM_CHAT}\n\nAnswer in ${context.locale === "ar" ? "Egyptian-friendly Modern Standard Arabic" : "English"}.\n\n${
         facts.length ? `Context for this conversation:\n${facts.join("\n")}` : "No problem is open right now."
       }`,
     },
@@ -257,22 +283,28 @@ async function streamChat(messages: { role: string; content: string }[], send: (
 export async function POST(request: Request) {
   if (!config()) return jsonError(503, "not_configured", "The AI service is not configured on the server.");
 
-  let body: AiRequestBody;
-  try {
-    body = (await request.json()) as AiRequestBody;
-  } catch {
-    return jsonError(400, "bad_request", "The request body must be JSON.");
-  }
+  const user = await requireUser(request);
+  if (user instanceof Response) return user;
 
-  if (body?.action === "chat") {
-    if (!Array.isArray(body.messages)) return jsonError(400, "bad_request", "messages must be an array.");
+  const read = await readJson(request, MAX_BODY_BYTES);
+  if (!read.ok) return jsonError(read.status, read.status === 413 ? "too_large" : "bad_request", read.message);
+  const body = asObject(read.value);
+
+  if (body.action === "chat") {
+    const messages = chatMessages(body);
+    if (messages.length < 2) return jsonError(400, "bad_request", "messages must contain at least one message.");
+    const wait = rateLimit(`ai:chat:${user.id}`, 15, 60_000) || rateLimit(`ai:chat:day:${user.id}`, 200, DAY);
+    if (wait) return tooMany(wait);
     return eventStream(async (send) => {
-      await streamChat(chatMessages(body), send);
+      await streamChat(messages, send);
     });
   }
 
-  if (body?.action === "generate") {
-    const topic = body.topic;
+  if (body.action === "generate") {
+    if (typeof body.topic !== "string" || !TOPIC_IDS.has(body.topic)) return jsonError(400, "bad_request", "Unknown topic.");
+    const wait = rateLimit(`ai:gen:${user.id}`, 5, 600_000) || rateLimit(`ai:gen:day:${user.id}`, 30, DAY);
+    if (wait) return tooMany(wait);
+    const topic = body.topic as TopicId;
     const rating = asInt(body.rating, 1000, 800, 3500);
     return eventStream(async (send) => {
       // Four UI stages: the model call is one round trip, the events pace the animation.
@@ -296,7 +328,7 @@ export async function POST(request: Request) {
         problem = toProblem(parseJsonObject(answer) ?? {}, topic, rating);
       }
 
-      if (!problem) throw new Error("Barista could not write a complete problem. Try again.");
+      if (!problem) throw new PublicError("Barista could not write a complete problem. Try again.");
 
       send({ type: "stage", stage: 3 } satisfies AiStreamEvent);
       send({ type: "problem", problem } satisfies AiStreamEvent);

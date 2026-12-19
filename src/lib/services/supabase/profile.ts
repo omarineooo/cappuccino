@@ -51,7 +51,7 @@ export const supabaseProfile: ProfileService = {
       const profileRow = (profileRes.data as ProfileRow | null) ?? null;
 
       return {
-        profile: profileRow ? mapProfileRow(profileRow) : mapUserFallback(user),
+        profile: profileRow ? { ...mapProfileRow(profileRow), email: profileRow.email ?? user.email ?? "" } : mapUserFallback(user),
         submissions: ((submissionsRes.data ?? []) as SubmissionRow[]).map(mapSubmissionRow),
         logins: ((loginsRes.data ?? []) as LoginEventRow[]).map(mapLoginRow),
       };
