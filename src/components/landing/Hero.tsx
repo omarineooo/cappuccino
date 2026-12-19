@@ -7,6 +7,8 @@ import { ScrollTrigger, gsap, useGSAP } from "@/lib/gsap";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useInView, usePageVisible, useReducedMotion } from "@/lib/hooks";
 import { ButtonLink } from "@/components/ui/Button";
+import { Fallback } from "@/components/ui/Fallback";
+import { BrewingCup } from "@/components/widgets/BrewingCup";
 import type { ProgressRef } from "@/components/three/CupScene";
 import { cn } from "@/lib/utils";
 
@@ -107,7 +109,16 @@ export function Hero() {
 
       <div className="hero-canvas absolute inset-0 -z-10">
         {(inView || ready) && (
-          <CupScene progress={progress} active={inView && visible} still={reduced} rtl={locale === "ar"} onReady={() => setReady(true)} />
+          // No WebGL (old phone, graphics acceleration off): the drawn cup stands in for the 3D one
+          <Fallback
+            to={
+              <div className="absolute end-[12vw] top-1/2 hidden w-72 -translate-y-1/2 lg:block">
+                <BrewingCup />
+              </div>
+            }
+          >
+            <CupScene progress={progress} active={inView && visible} still={reduced} rtl={locale === "ar"} onReady={() => setReady(true)} />
+          </Fallback>
         )}
       </div>
 
