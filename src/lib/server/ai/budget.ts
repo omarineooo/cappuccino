@@ -40,9 +40,9 @@ export async function reserve(db: SupabaseClient | null, userId: string, address
   const keys = ["site", `user:${userId}`, `ip:${place}`];
   const limits = [
     envLimit("AI_DAILY_TOKENS", 1_000_000),
-    envLimit("AI_USER_DAILY_TOKENS", 50_000),
+    envLimit("AI_USER_DAILY_TOKENS", 100_000),
     // Several students can share one address, but not the whole site budget.
-    envLimit("AI_IP_DAILY_TOKENS", 250_000),
+    envLimit("AI_IP_DAILY_TOKENS", 500_000),
   ];
   const amount = Math.max(1, Math.ceil(tokens));
 

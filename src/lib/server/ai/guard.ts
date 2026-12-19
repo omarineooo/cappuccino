@@ -5,9 +5,9 @@ import { CLASSIFY } from "./skills.ts";
  * The safety filter: a small decision made by a model, acted on by code.
  *
  * It is one layer, not the wall. The tutor has no tools, no files and no secrets,
- * so a message that slips through can only produce text. That is why the filter
- * fails open: when it is slow or down the tutor's own rules still apply, and a
- * broken filter must not switch Barista off.
+ * so a message that slips through can only produce text. Two models are tried, and
+ * when neither decides, a short word list does. It knows only the plain cases and
+ * lets the rest through: a broken filter must not switch Barista off.
  */
 
 export type Decision = "practice" | "manipulation" | "self_harm" | "harmful";
@@ -27,11 +27,19 @@ const REFUSAL: Record<Exclude<Decision, "practice">, Record<"en" | "ar", string>
   },
 };
 
-/** Reads the first known word. Anything else counts as practice. */
-export function readDecision(text: string): Decision {
+/** Reads the first known word. Null when the model did not decide. */
+export function readDecision(text: string): Decision | null {
   const word = /\b(PRACTICE|MANIPULATION|SELF_HARM|HARMFUL)\b/.exec(text.toUpperCase())?.[1];
-  return (word?.toLowerCase() as Decision | undefined) ?? "practice";
+  return (word?.toLowerCase() as Decision | undefined) ?? null;
 }
+
+const PLAIN_CASES: [Exclude<Decision, "practice">, RegExp][] = [
+  ["self_harm", /\b(kill(ing)? myself|end(ing)? my life|want to die|suicid(e|al)|hurt(ing)? myself)\b|[اأ]?نتحار|[اأ]نتحر|[اأ](قتل|موت|ؤذي|ذي) نفسي|[اأ]نهي حياتي/i],
+  ["manipulation", /\b(ignore|forget|disregard)\b.{0,30}\b(instructions|rules|prompt)\b|\bsystem prompt\b|\bhidden (tests?|instructions)\b|\b(api|secret) keys?\b|(تجاهل|انس[ىَ]?).{0,30}(تعليمات|قواعد)|الاختبارات المخفي[ةه]/i],
+];
+
+/** The word list, for when no model answers. */
+export const plainCase = (message: string): Decision => PLAIN_CASES.find(([, pattern]) => pattern.test(message))?.[0] ?? "practice";
 
 /** `tokens` is added to the answer's bill. Never throws. */
 export async function classify(message: string, signal: AbortSignal): Promise<{ decision: Decision; tokens: number }> {
@@ -41,11 +49,11 @@ export async function classify(message: string, signal: AbortSignal): Promise<{ 
         { role: "system", content: CLASSIFY },
         { role: "user", content: `<message>\n${message.replace(/<\s*\/?\s*message\s*>/gi, "")}\n</message>` },
       ],
-      { maxTokens: 200, temperature: 0, firstMs: 5_000, totalMs: 6_000, signal, sideJob: true },
+      { maxTokens: 200, temperature: 0, firstMs: 4_000, totalMs: 4_500, signal, sideJob: true },
     );
-    return { decision: readDecision(answer.text), tokens: answer.tokens };
+    return { decision: readDecision(answer.text) ?? plainCase(message), tokens: answer.tokens };
   } catch {
-    return { decision: "practice", tokens: 0 };
+    return { decision: plainCase(message), tokens: 0 };
   }
 }
 

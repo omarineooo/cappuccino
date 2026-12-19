@@ -98,7 +98,7 @@ export interface AskOptions {
   signal?: AbortSignal;
   /** Tried before the others, e.g. so that a reviewer is not the author. */
   prefer?: string;
-  /** Short and optional: one provider only, and a failure does not bench it. */
+  /** Short and optional: two providers at most, and a failure does not bench them. */
   sideJob?: boolean;
   /** Let the model reason first. Slower, for programs and reviews, not for chat. */
   think?: boolean;
@@ -203,6 +203,7 @@ export async function ask(messages: AiMessage[], options: AskOptions): Promise<A
   const awake = order.filter((p) => (resting.get(p.name) ?? 0) <= Date.now());
   const streamed = { any: false };
   let spent = 0;
+  let failures = 0;
 
   // Everybody resting: try anyway rather than refuse.
   const queue = (awake.length ? awake : order).map((provider) => ({ provider, think: options.think }));
@@ -217,7 +218,10 @@ export async function ask(messages: AiMessage[], options: AskOptions): Promise<A
       if (options.signal?.aborted) throw new AiError("cancelled", spent);
       // The name and a status only: an upstream body can quote the key or the prompt.
       console.warn(`[ai] ${provider.name}: ${failure.status ? `HTTP ${failure.status}` : failure.message}`);
-      if (options.sideJob) break;
+      if (options.sideJob) {
+        if (++failures === 2) break;
+        continue;
+      }
       // A bad answer says nothing about the next one; only a bad connection does.
       if (failure.status === undefined && /^(empty answer|answer too long)$/.test(failure.message)) {
         // It thought until its tokens ran out: once more, straight to the answer.
