@@ -8,8 +8,8 @@ export { mapProblemRow };
 
 /**
  * The archive in Supabase, written by scripts/import-problems.mjs.
- * The table is public-readable (policy "problems: read all"), so the anon key
- * is enough: no service role and no secret ever reaches this file.
+ * Signed-in students may read it (policy "problems: read all"), so the anon key
+ * and their session are enough: no service role and no secret ever reaches this file.
  *
  * The list query asks for the columns the list page draws and leaves the long
  * ones (statement, steps) to get(id), so 1,500 rows never travel as documents.
