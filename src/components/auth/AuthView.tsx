@@ -22,6 +22,10 @@ type Step = "form" | "code";
 type Method = "code" | "password";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
+/** Supabase decides how long the emailed code is (its setting allows 6 to 10 digits). */
+const CODE_MIN = 6;
+const CODE_MAX = 10;
+
 export function AuthView() {
   const { d } = useI18n();
   const router = useRouter();
@@ -206,7 +210,7 @@ export function AuthView() {
     e.preventDefault();
     if (busy) return;
     const digits = code.replace(/\D/g, "");
-    if (digits.length !== 6) {
+    if (digits.length < CODE_MIN) {
       setFormError(d.auth.errCode);
       return;
     }
@@ -337,19 +341,19 @@ export function AuthView() {
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 dir="ltr"
-                maxLength={6}
+                maxLength={CODE_MAX}
                 autoFocus
                 value={code}
                 onChange={(e) => {
-                  setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                  setCode(e.target.value.replace(/\D/g, "").slice(0, CODE_MAX));
                   if (formError) setFormError(null);
                 }}
                 error={formError ?? undefined}
                 hint={notice ?? undefined}
-                inputClassName="text-center text-xl font-bold tracking-[0.5em] tabular-nums"
+                inputClassName="text-center text-xl font-bold tracking-[0.3em] tabular-nums"
               />
 
-              <Button type="submit" size="lg" className="w-full" disabled={busy || code.replace(/\D/g, "").length !== 6}>
+              <Button type="submit" size="lg" className="w-full" disabled={busy || code.length < CODE_MIN}>
                 {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
                 {d.auth.codeSubmit}
               </Button>
