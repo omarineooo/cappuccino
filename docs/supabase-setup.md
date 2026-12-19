@@ -52,6 +52,11 @@ Three settings in **Authentication**:
 
    The default template only has `{{ .ConfirmationURL }}`, which sends a link
    instead of a code — the code box would then never get a number to check.
+
+   **Remove `{{ .ConfirmationURL }}` from this template.** Opening that link confirms
+   the address at Supabase before our code runs. If a stranger registered the address
+   first and the link is opened on another device, their password stays on the account.
+   Only the code path can always replace it.
 3. **SMTP (recommended before you demo it).** The built-in Supabase sender is
    rate-limited to a couple of messages per hour and often lands in spam. Set a
    custom SMTP under **Project Settings → Authentication → SMTP** (Resend,
@@ -180,7 +185,7 @@ Three things worth knowing:
 2. حطهم في `.env.local` (المفتاحين الأولانيين بـ `NEXT_PUBLIC_`، ومفتاح `service_role` من غير `NEXT_PUBLIC_` لأنه سري وبيفتح كل الجداول).
 3. افتح **SQL Editor** والصق `supabase/schema.sql` كله واضغط **Run**. آمن تشغله تاني في أي وقت.
 4. **Authentication → Providers → Email**: خلي **Confirm email** شغال.
-5. **Authentication → Emails → Confirm signup**: ضيف `{{ .Token }}` في القالب. القالب الافتراضي بيبعت لينك بس، من غير الكود.
+5. **Authentication → Emails → Confirm signup**: ضيف `{{ .Token }}` في القالب. القالب الافتراضي بيبعت لينك بس، من غير الكود. وامسح `{{ .ConfirmationURL }}` منه: اللينك ممكن يسيب كلمة سر حد تاني على الحساب.
 6. يفضل تحط SMTP خاص بك، لأن إيميل Supabase الافتراضي محدود (رسالتين في الساعة) وبيقع في الـ spam.
 7. جرّب تسجيل حساب بإيميلك، وبعدها هتلاقي الكود في الإيميل، وسجل الدخول بيتسجل في صفحتك.
 

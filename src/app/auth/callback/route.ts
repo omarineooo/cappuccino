@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { clientIp } from "@/lib/server/limits";
 import { isVerifierCookie, safeNext } from "@/lib/server/safe-next";
+import { justConfirmed, passwordIsOurs, SIGNUP_COOKIE } from "@/lib/signup-key";
 import { deviceLabel } from "@/lib/supabase/device";
 import { authAttempt } from "@/lib/server/auth-attempts";
 
@@ -64,6 +66,21 @@ export async function GET(request: NextRequest) {
   if (error || !data.user) return fail;
   // One start, one sign-in: verifyOtp does not use the verifier up.
   if (!code) started.forEach(({ name }) => response.cookies.delete(name));
+
+  // The link just confirmed this address, but somebody else registered it first: drop
+  // their password. The student signs in with an emailed code from then on.
+  const { user } = data;
+  if (justConfirmed(user.email_confirmed_at) && user.app_metadata?.provider === "email" && !passwordIsOurs(user.user_metadata, request.cookies.get(SIGNUP_COOKIE)?.value)) {
+    const password = `${randomUUID()}Aa1!`;
+    const { error: kept } = await supabase.auth.updateUser({ password });
+    if (kept) {
+      // "Require current password" also covers a session that came from a link. The server
+      // can still do it, but that ends every session, this one too: back to the sign-in page.
+      const removed = await createAdminClient()?.auth.admin.updateUserById(user.id, { password });
+      if (!removed || removed.error) console.error("[auth] a stranger's password could not be removed", removed?.error?.code ?? "no service key");
+      return fail;
+    }
+  }
 
   // Sign-in history, like the email paths. Best effort: never blocks the login.
   const admin = createAdminClient();
