@@ -42,6 +42,7 @@ export const supabaseProblems: ProblemService = {
     let request = sb
       .from("problems")
       .select(LIST_COLUMNS)
+      .neq("source", "barista") // those live on the Barista page
       .order("rating", { ascending: true })
       .order("id", { ascending: true })
       .range(offset, offset + limit - 1);
@@ -67,7 +68,7 @@ export const supabaseProblems: ProblemService = {
   async count(query: ProblemQuery = {}) {
     const sb = requireClient();
 
-    let request = sb.from("problems").select("id", { count: "exact", head: true });
+    let request = sb.from("problems").select("id", { count: "exact", head: true }).neq("source", "barista");
     if (typeof query.minRating === "number") request = request.gte("rating", query.minRating);
     if (typeof query.maxRating === "number") request = request.lte("rating", query.maxRating);
     if (query.topics?.length) request = request.overlaps("tags", query.topics);

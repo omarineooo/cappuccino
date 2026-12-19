@@ -96,6 +96,8 @@ export interface ProfileService {
   lockProblem(problemId: string, reason: string): Promise<void>;
   /** Problem ids closed for this account (empty without a backend). */
   loadLocks(): Promise<string[]>;
+  /** Barista problems of this account, newest first (empty without a backend). */
+  loadBrewed(): Promise<Problem[]>;
 }
 
 export interface ProblemQuery {
