@@ -1,16 +1,15 @@
 import type { Language } from "@/lib/types";
 
-export const LANGUAGES: { id: Language; label: string; judge0Id: number }[] = [
-  // judge0Id: language ids of Judge0 CE, used when the real judge is connected
-  { id: "cpp", label: "C++ 17", judge0Id: 54 },
-  { id: "python", label: "Python 3", judge0Id: 71 },
-  { id: "java", label: "Java", judge0Id: 62 },
-  { id: "c", label: "C", judge0Id: 50 },
-  { id: "javascript", label: "JavaScript", judge0Id: 63 },
-  { id: "go", label: "Go", judge0Id: 60 },
-  { id: "rust", label: "Rust", judge0Id: 73 },
-  { id: "kotlin", label: "Kotlin", judge0Id: 78 },
-  { id: "csharp", label: "C#", judge0Id: 51 },
+export const LANGUAGES: { id: Language; label: string }[] = [
+  { id: "cpp", label: "C++ 17" },
+  { id: "python", label: "Python 3" },
+  { id: "java", label: "Java" },
+  { id: "c", label: "C" },
+  { id: "javascript", label: "JavaScript" },
+  { id: "go", label: "Go" },
+  { id: "rust", label: "Rust" },
+  { id: "kotlin", label: "Kotlin" },
+  { id: "csharp", label: "C#" },
 ];
 
 export const STARTER: Record<Language, string> = {

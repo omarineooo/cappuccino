@@ -247,7 +247,7 @@ async function plan(userId: string) {
 }
 
 export async function POST(request: Request) {
-  if (!aiConfigured()) return jsonError(503, "not_configured", "The AI service is not configured on the server.");
+  if (!aiConfigured()) return jsonError(503, "unavailable", "This service is not available right now.");
 
   const account = await requireUser(request);
   if (account instanceof Response) return account;
@@ -306,5 +306,5 @@ export async function POST(request: Request) {
     return stream(async (send) => send({ type: "plan", ...(await plan(user.id)) }));
   }
 
-  return jsonError(400, "bad_request", 'action must be "chat", "generate", "hint" or "plan".');
+  return jsonError(400, "bad_request", "Unknown action.");
 }

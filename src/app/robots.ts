@@ -5,8 +5,9 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
-      allow: "/",
-      disallow: ["/api/", "/auth/callback", "/dashboard", "/history", "/profile", "/placement", "/barista/"],
+      // Only what is public, so that this file is not a list of everything else.
+      allow: ["/$", "/about", "/icpc", "/auth$", "/_next/static/"],
+      disallow: "/",
     },
     sitemap: `${SITE_URL}/sitemap.xml`,
   };

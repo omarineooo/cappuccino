@@ -62,6 +62,6 @@ export type AiStreamEvent =
 
 /** Body of a non-streamed API error response. `error` is a stable code. */
 export interface ApiErrorBody {
-  error: "not_configured" | "bad_request" | "too_large" | "unauthenticated" | "forbidden" | "rate_limited";
+  error: "unavailable" | "bad_request" | "too_large" | "unauthenticated" | "forbidden" | "rate_limited";
   message?: string;
 }

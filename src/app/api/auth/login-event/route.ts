@@ -14,7 +14,7 @@ import { deviceLabel } from "@/lib/supabase/device";
  * Body: { method?: "password" | "code" | "oauth" }
  * Auth: Authorization: Bearer <supabase access token>
  *
- * Answers { ok: true } when the row was written, { ok: false, reason } when it
+ * Answers { ok: true } when the row was written, { ok: false } when it
  * was skipped (no service key, no token) — the client falls back to a direct
  * insert under Row Level Security, so a missing service key never breaks sign-in.
  */
@@ -29,13 +29,13 @@ function bearerToken(request: Request): string {
 export async function POST(request: Request) {
   const token = bearerToken(request);
   if (!token) {
-    return Response.json({ ok: false, reason: "unauthenticated" }, { status: 401 });
+    return Response.json({ ok: false }, { status: 401 });
   }
 
   const admin = createAdminClient();
   if (!admin) {
     // Not an error: the browser records the event itself under RLS.
-    return Response.json({ ok: false, reason: "not-configured" });
+    return Response.json({ ok: false });
   }
 
   // A refused caller still signs in: the browser then records the event itself.
@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   const { data, error } = await admin.auth.getUser(token);
   attempt.done(error);
   if (error || !data.user) {
-    return Response.json({ ok: false, reason: "invalid-token" }, { status: 401 });
+    return Response.json({ ok: false }, { status: 401 });
   }
 
   const wait = rateLimit(`login-event:${data.user.id}`, 10, 60_000);
@@ -67,7 +67,7 @@ export async function POST(request: Request) {
   });
 
   if (insertError) {
-    return Response.json({ ok: false, reason: "insert-failed" }, { status: 500 });
+    return Response.json({ ok: false }, { status: 500 });
   }
   return Response.json({ ok: true });
 }
