@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { authAttempt } from "@/lib/server/auth-attempts";
 import { tooMany } from "@/lib/server/guard";
 import { clientIp, rateLimit, readJson } from "@/lib/server/limits";
 import { deviceLabel } from "@/lib/supabase/device";
@@ -37,7 +38,11 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, reason: "not-configured" });
   }
 
+  // A refused caller still signs in: the browser then records the event itself.
+  const attempt = authAttempt(request.headers, "bearer");
+  if (attempt.wait) return tooMany(attempt.wait);
   const { data, error } = await admin.auth.getUser(token);
+  attempt.done(error);
   if (error || !data.user) {
     return Response.json({ ok: false, reason: "invalid-token" }, { status: 401 });
   }

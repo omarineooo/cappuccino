@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { clientIp } from "@/lib/server/limits";
 import { isVerifierCookie, safeNext } from "@/lib/server/safe-next";
 import { deviceLabel } from "@/lib/supabase/device";
+import { authAttempt } from "@/lib/server/auth-attempts";
 
 /**
  * A path only, never a host: behind a proxy the server's own idea of its address
@@ -37,6 +38,11 @@ export async function GET(request: NextRequest) {
   if (!code && !started.length) return fail;
 
   const response = goTo(next);
+  // The 6-digit code and the password go straight to Supabase, so they still work
+  // for a student whose address is over the limit.
+  // Before createServerClient, which calls Supabase itself for an expired session.
+  const attempt = authAttempt(request.headers, code ? "code" : "link");
+  if (attempt.wait) return fail;
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll() {
@@ -54,6 +60,7 @@ export async function GET(request: NextRequest) {
     : otpType && EMAIL_TYPES.has(otpType)
       ? await supabase.auth.verifyOtp({ token_hash: tokenHash!, type: otpType as "signup" | "magiclink" | "email" | "recovery" | "invite" | "email_change" })
       : { data: { user: null }, error: new Error("bad link") };
+  attempt.done(error);
   if (error || !data.user) return fail;
   // One start, one sign-in: verifyOtp does not use the verifier up.
   if (!code) started.forEach(({ name }) => response.cookies.delete(name));
