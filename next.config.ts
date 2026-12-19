@@ -79,7 +79,11 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   env: {
     NEXT_PUBLIC_JUDGE0_ENABLED: judgeEnabled(),
-    NEXT_PUBLIC_AI_ENABLED: switched(process.env.AI_API_KEY),
+    NEXT_PUBLIC_AI_ENABLED: switched(
+      ["AI_API_KEY", "AGNES_API_KEY", "NVIDIA_API_KEY", "OPENROUTER_API_KEY", "KILO_API_KEY", "COHERE_API_KEY"]
+        .map((name) => process.env[name]?.trim())
+        .find(Boolean),
+    ),
     NEXT_PUBLIC_CODEFORCES_ENABLED: switched(process.env.CODEFORCES_API_KEY ?? process.env.NEXT_PUBLIC_CODEFORCES_ENABLED),
   },
   cacheComponents: true,

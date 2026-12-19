@@ -579,6 +579,194 @@ grant execute on function public.award_solve(uuid, text, integer, boolean) to se
 revoke all on function public.level_gain(integer, integer, boolean) from public, anon;
 grant execute on function public.level_gain(integer, integer, boolean) to authenticated, service_role;
 
+-- ---------------------------------------------------------------------------
+-- 10. Barista AI: private problems, hints, topic ratings and the token budget.
+--    Every table here is written by the server only.
+-- ---------------------------------------------------------------------------
+
+-- A Barista problem belongs to one student. Until somebody gets it, it is stock
+-- that nobody can see (owner is null).
+alter table public.problems add column if not exists owner uuid references auth.users (id) on delete set null;
+alter table public.problems add column if not exists owned_at timestamptz;
+create index if not exists problems_owner_idx on public.problems (owner) where source = 'barista';
+
+drop policy if exists "problems: read all" on public.problems;
+create policy "problems: read all" on public.problems
+  for select to anon, authenticated
+  using (source <> 'barista' or owner = (select auth.uid()));
+
+-- Hints and reference solutions. Never readable from a browser.
+create table if not exists public.problem_solutions (
+  problem_id text primary key references public.problems (id) on delete cascade,
+  steps jsonb,
+  solutions jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- What a student did on a problem: hints opened, wrong full runs, and whether it
+-- already moved the rating (each problem may move it once down and once up).
+create table if not exists public.problem_progress (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  problem_id text not null references public.problems (id) on delete cascade,
+  hint_level integer not null default 0 check (hint_level between 0 and 3),
+  wrong integer not null default 0,
+  rated_fail boolean not null default false,
+  rated_solve boolean not null default false,
+  primary key (user_id, problem_id)
+);
+
+create table if not exists public.topic_ratings (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  topic text not null,
+  rating integer not null,
+  solved integer not null default 0,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, topic)
+);
+
+-- key: 'site', 'user:<id>' or 'ip:<hash>'
+create table if not exists public.ai_usage (
+  day date not null,
+  key text not null,
+  tokens bigint not null default 0,
+  primary key (day, key)
+);
+
+alter table public.problem_solutions enable row level security;
+alter table public.problem_progress enable row level security;
+alter table public.topic_ratings enable row level security;
+alter table public.ai_usage enable row level security;
+revoke all on public.problem_solutions, public.problem_progress, public.topic_ratings, public.ai_usage from anon, authenticated;
+grant all on public.problem_solutions, public.problem_progress, public.topic_ratings, public.ai_usage to service_role;
+grant select on public.topic_ratings to authenticated;
+drop policy if exists "topic_ratings: read own" on public.topic_ratings;
+create policy "topic_ratings: read own" on public.topic_ratings
+  for select to authenticated using (user_id = (select auth.uid()));
+
+-- Takes tokens from every budget at once, or from none. Tokens are taken before
+-- the model is called, so parallel requests cannot spend the same remainder.
+-- Returns the key that is used up, or null when the call may go ahead.
+create or replace function public.ai_reserve(p_day date, p_keys text[], p_limits bigint[], p_tokens bigint)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  i integer;
+begin
+  if p_tokens <= 0 then raise exception 'tokens must be positive'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('ai_usage', 0));
+  for i in 1 .. array_length(p_keys, 1) loop
+    if coalesce((select tokens from public.ai_usage where day = p_day and key = p_keys[i]), 0) + p_tokens > p_limits[i] then
+      return p_keys[i];
+    end if;
+  end loop;
+  insert into public.ai_usage (day, key, tokens) select p_day, k, p_tokens from unnest(p_keys) as k
+    on conflict (day, key) do update set tokens = public.ai_usage.tokens + excluded.tokens;
+  return null;
+end
+$$;
+
+-- Corrects a reservation once the real cost is known. p_delta may be negative.
+create or replace function public.ai_settle(p_day date, p_keys text[], p_delta bigint)
+returns void language sql security definer set search_path = '' as $$
+  update public.ai_usage set tokens = greatest(0, tokens + p_delta) where day = p_day and key = any (p_keys);
+$$;
+
+-- Hands one stock problem to a student. At most five a day each, so nobody can
+-- empty the stock; after that problems are written live and cost tokens.
+create or replace function public.claim_problem(p_user uuid, p_topic text, p_rating integer)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_id text;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('claim:' || p_user::text, 0));
+  if (select count(*) from public.problems where owner = p_user and owned_at > now() - interval '1 day') >= 5 then
+    return null;
+  end if;
+  update public.problems set owner = p_user, owned_at = now()
+   where id = (
+     select id from public.problems
+      where source = 'barista' and owner is null and owned_at is null
+        and p_topic = any (tags) and abs(rating - p_rating) <= 200
+      order by abs(rating - p_rating), id limit 1 for update skip locked)
+  returning id into v_id;
+  return v_id;
+end
+$$;
+
+-- Opens hint p_level. Only the next one may be opened. Returns the level now open.
+create or replace function public.open_hint(p_user uuid, p_problem text, p_level integer)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare
+  v_level integer;
+begin
+  insert into public.problem_progress (user_id, problem_id) values (p_user, p_problem) on conflict do nothing;
+  select hint_level into v_level from public.problem_progress
+   where user_id = p_user and problem_id = p_problem for update;
+  if p_level = v_level + 1 and p_level <= 3 then
+    update public.problem_progress set hint_level = p_level where user_id = p_user and problem_id = p_problem;
+    v_level := p_level;
+  end if;
+  return v_level;
+end
+$$;
+
+-- Moves the topic ratings after a run on hidden tests (Elo, K = 40). Hints and
+-- wrong runs lower the reward. Solving the same problem again changes nothing.
+create or replace function public.apply_result(p_user uuid, p_problem text, p_accepted boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_problem record;
+  v_done record;
+  v_topic text;
+  v_now numeric;
+  v_expected numeric;
+  v_delta numeric;
+begin
+  select rating, tags into v_problem from public.problems where id = p_problem;
+  if not found or v_problem.rating is null or v_problem.rating = 0 then return; end if;
+
+  insert into public.problem_progress (user_id, problem_id) values (p_user, p_problem) on conflict do nothing;
+  select * into v_done from public.problem_progress where user_id = p_user and problem_id = p_problem for update;
+  if v_done.rated_solve then return; end if;
+  if not p_accepted then
+    update public.problem_progress set wrong = wrong + 1, rated_fail = true where user_id = p_user and problem_id = p_problem;
+    if v_done.rated_fail then return; end if;
+  else
+    update public.problem_progress set rated_solve = true where user_id = p_user and problem_id = p_problem;
+  end if;
+
+  foreach v_topic in array v_problem.tags loop
+    select rating into v_now from public.topic_ratings where user_id = p_user and topic = v_topic for update;
+    if not found then
+      -- level is written by the browser, so it is only a starting point with a low ceiling.
+      select least(1600, greatest(800, coalesce(level, 1000))) into v_now from public.profiles where id = p_user;
+      v_now := coalesce(v_now, 1000);
+    end if;
+    v_expected := 1 / (1 + power(10::numeric, (v_problem.rating - v_now) / 400.0));
+    if p_accepted then
+      v_delta := greatest(0, 40 * (1 - 0.1 * least(v_done.wrong, 3)
+                 - (array[0, 0.1, 0.2, 0.35])[v_done.hint_level + 1] - v_expected));
+    else
+      v_delta := -12 * v_expected;
+    end if;
+    insert into public.topic_ratings (user_id, topic, rating, solved)
+    values (p_user, v_topic, least(3500, greatest(800, round(v_now + v_delta))), p_accepted::int)
+    on conflict (user_id, topic) do update
+      set rating = excluded.rating, solved = public.topic_ratings.solved + excluded.solved, updated_at = now();
+  end loop;
+end
+$$;
+
+revoke all on function public.ai_reserve(date, text[], bigint[], bigint) from public, anon, authenticated;
+revoke all on function public.ai_settle(date, text[], bigint) from public, anon, authenticated;
+revoke all on function public.claim_problem(uuid, text, integer) from public, anon, authenticated;
+revoke all on function public.open_hint(uuid, text, integer) from public, anon, authenticated;
+revoke all on function public.apply_result(uuid, text, boolean) from public, anon, authenticated;
+grant execute on function public.ai_reserve(date, text[], bigint[], bigint) to service_role;
+grant execute on function public.ai_settle(date, text[], bigint) to service_role;
+grant execute on function public.claim_problem(uuid, text, integer) to service_role;
+grant execute on function public.open_hint(uuid, text, integer) to service_role;
+grant execute on function public.apply_result(uuid, text, boolean) to service_role;
+
 -- The guard in the browser may lock, but not fill the disk.
 create or replace function public.limit_problem_locks()
 returns trigger language plpgsql security definer set search_path = '' as $$

@@ -95,4 +95,12 @@ export const mockAi: AiService = {
       yield word;
     }
   },
+  async hint(problem, level) {
+    await sleep(300);
+    return [problem.steps.hint, problem.steps.idea, problem.steps.approach][level - 1];
+  },
+
+  async plan() {
+    return null;
+  },
 };

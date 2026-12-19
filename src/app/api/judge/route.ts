@@ -91,15 +91,17 @@ function toTests(value: unknown): TestCase[] {
 }
 
 /** Limits and tests come from our own data, never from the request (Barista aside). */
-async function resolveProblem(id: string, custom: JudgeRequestBody["custom"]): Promise<JudgeProblem | null> {
+async function resolveProblem(userId: string | null, id: string, custom: JudgeRequestBody["custom"]): Promise<JudgeProblem | null> {
   const db = createAdminClient();
   if (db) {
     const { data, error } = await db
       .from("problems")
-      .select("id, title, source, rating, samples, time_limit_sec, memory_limit_mb")
+      .select("id, title, source, rating, samples, time_limit_sec, memory_limit_mb, owner")
       .eq("id", id)
       .maybeSingle();
     if (error) throw new Error(`Problem lookup failed: ${error.message}`);
+    // The service role sees every row, so ownership is checked here.
+    if (data?.source === "barista" && data.owner !== userId) return null;
     if (data) {
       return {
         id,
@@ -264,7 +266,7 @@ export async function POST(request: Request) {
   const wait = rateLimit(`judge:${caller}`, userId ? 10 : 6, 60_000);
   if (wait) return tooMany(wait);
 
-  const problem = await resolveProblem(problemId, custom);
+  const problem = await resolveProblem(userId, problemId, custom);
   if (!problem) return jsonError(400, "bad_request", "Unknown problem.");
   if (userId && (await isLocked(userId, problem.id))) {
     return jsonError(403, "forbidden", "This problem was closed by the anti-cheat guard.");
@@ -383,6 +385,15 @@ export async function POST(request: Request) {
           ?.from("placement_solves")
           .upsert({ user_id: userId, problem_id: problem.id, rating: problem.rating })) ?? { error: null };
         if (error) console.error("[judge] placement solve not stored", error.message);
+      }
+      // Runs that are not recorded count too, or a rating could be protected by probing first.
+      if (userId && hidden && verdict !== "compilation_error") {
+        const { error } = (await createAdminClient()?.rpc("apply_result", {
+          p_user: userId,
+          p_problem: problem.id,
+          p_accepted: verdict === "accepted",
+        })) ?? { error: null };
+        if (error) console.error("[judge] rating not updated", error.message);
       }
       send({ type: "result", result } satisfies JudgeStreamEvent);
     } finally {
