@@ -782,3 +782,38 @@ drop trigger if exists problem_locks_limit on public.problem_locks;
 create trigger problem_locks_limit before insert on public.problem_locks
   for each row execute function public.limit_problem_locks();
 revoke all on function public.limit_problem_locks() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- A session that was signed out stops working here at once
+-- ---------------------------------------------------------------------------
+-- An access token stays valid for up to an hour after sign-out or a password change,
+-- and the database does not ask whether its session still exists. These policies do.
+-- "restrictive" = required on top of the "own rows" policies above.
+create or replace function public.session_is_open()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from auth.sessions s
+    where s.id = nullif(auth.jwt() ->> 'session_id', '')::uuid and s.user_id = auth.uid()
+  )
+$$;
+revoke all on function public.session_is_open() from public, anon;
+grant execute on function public.session_is_open() to authenticated;
+
+do $$
+declare
+  t text;
+begin
+  -- If this role cannot see the sessions, students would see no rows at all: leave the
+  -- site as it was and say so.
+  if not has_table_privilege('auth.sessions', 'select') or row_security_active('auth.sessions') then
+    raise warning 'auth.sessions is not readable: "open session only" policies were NOT created';
+    return;
+  end if;
+  foreach t in array array['profiles', 'login_events', 'submissions', 'problems', 'solved_problems', 'problem_locks', 'topic_ratings'] loop
+    execute format('drop policy if exists "open session only" on public.%I', t);
+    -- (select ...) makes Postgres check once per query, not once per row.
+    execute format('create policy "open session only" on public.%I as restrictive for all to authenticated
+                    using ((select public.session_is_open())) with check ((select public.session_is_open()))', t);
+  end loop;
+end
+$$;
