@@ -81,6 +81,22 @@ page in **Sign In / Providers**).
 The app sends the student back through `/auth/callback`, which trades the code
 for a session and records the sign-in.
 
+## 3c. Bot protection with Cloudflare Turnstile
+
+Every limit on the site is per account, so accounts must not be free for scripts.
+Turnstile is Cloudflare's free CAPTCHA replacement; most students see nothing.
+The site does not need to be behind Cloudflare.
+
+1. dash.cloudflare.com → **Turnstile** → Add widget. Mode **Managed**, hostnames:
+   your domain (and `localhost` for development).
+2. Put the **Site key** in `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and **deploy**. It is
+   read at build time, so a restart is not enough.
+3. Only then: Supabase → **Authentication → Attack Protection** → Enable CAPTCHA
+   protection → Turnstile → paste the **Secret key** → Save.
+
+The order matters: with step 3 first, nobody can sign in until the new build is
+live. To switch it off, undo step 3 first. Google and GitHub sign-in do not use it.
+
 ## 4. Try it
 
 Sign up with a username, an email you can open, and a password of 8+ characters.
@@ -153,6 +169,7 @@ Three things worth knowing:
 | This email already has an account | Supabase does not reveal addresses, so the form says this when the sign-up returns no identity. Sign in instead. |
 | The code is wrong or has expired | Wrong digits, or older than an hour. Send a new code. |
 | Too many tries | Built-in email rate limit. Wait a minute, or set custom SMTP. |
+| We could not check that you are human | An ad blocker stopped challenges.cloudflare.com, the hostname is missing in the Turnstile widget, or the two keys are from different widgets. |
 | Accounts are not connected yet | `NEXT_PUBLIC_SUPABASE_URL` / `ANON_KEY` are missing in `.env.local`. |
 
 ---

@@ -3,6 +3,7 @@
 import type { User } from "@supabase/supabase-js";
 import { getSupabase } from "@/lib/supabase/client";
 import { deviceLabel } from "@/lib/supabase/device";
+import { captchaToken } from "@/lib/turnstile";
 import { USERNAME_RE } from "@/lib/username";
 import type { UserProfile } from "@/lib/types";
 import type { AuthService, OAuthProvider, SignUpInput, SignUpResult } from "../contracts";
@@ -30,6 +31,7 @@ function mapAuthError(error: SupaError): AuthError {
   const code = error?.code ?? "";
 
   if (/database error saving new user/i.test(message)) return new AuthError("username_taken", message);
+  if (code === "captcha_failed" || /captcha/i.test(message)) return new AuthError("captcha", message);
   if (code === "invalid_credentials" || /invalid login credentials/i.test(message)) return new AuthError("invalid_credentials", message);
   if (code === "email_not_confirmed" || /email not confirmed/i.test(message)) return new AuthError("email_not_confirmed", message);
   if (code === "user_already_exists" || /already registered|already exists/i.test(message)) return new AuthError("email_exists", message);
@@ -158,6 +160,7 @@ export const supabaseAuth: AuthService = {
       email,
       password: input.password,
       options: {
+        captchaToken: await captchaToken(),
         emailRedirectTo: emailRedirect(),
         data: {
           username,
@@ -207,7 +210,7 @@ export const supabaseAuth: AuthService = {
     const { error } = await sb.auth.resend({
       type: "signup",
       email: email.trim().toLowerCase(),
-      options: { emailRedirectTo: emailRedirect() },
+      options: { emailRedirectTo: emailRedirect(), captchaToken: await captchaToken() },
     });
     if (error) throw mapAuthError(error);
   },
@@ -218,7 +221,7 @@ export const supabaseAuth: AuthService = {
     // second sign-up path that skips the username.
     const { error } = await sb.auth.signInWithOtp({
       email: email.trim().toLowerCase(),
-      options: { shouldCreateUser: false, emailRedirectTo: emailRedirect() },
+      options: { shouldCreateUser: false, emailRedirectTo: emailRedirect(), captchaToken: await captchaToken() },
     });
     if (error) {
       // Supabase answers an unknown address with "Signups not allowed for otp".
@@ -257,6 +260,7 @@ export const supabaseAuth: AuthService = {
     const { data, error } = await sb.auth.signInWithPassword({
       email: email.trim().toLowerCase(),
       password,
+      options: { captchaToken: await captchaToken() },
     });
     if (error) throw mapAuthError(error);
     if (!data.user) throw new AuthError("unknown");
@@ -291,7 +295,11 @@ export const supabaseAuth: AuthService = {
     const email = sessionData.session?.user.email;
     if (!email) throw new AuthError("not_configured", "No signed-in session");
 
-    const { error: verifyError } = await sb.auth.signInWithPassword({ email, password: currentPassword });
+    const { error: verifyError } = await sb.auth.signInWithPassword({
+      email,
+      password: currentPassword,
+      options: { captchaToken: await captchaToken() },
+    });
     if (verifyError) throw mapAuthError(verifyError);
 
     const { error } = await sb.auth.updateUser({ password: newPassword, current_password: currentPassword });
