@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, Lock } from "lucide-react";
 import type { TopicId } from "@/lib/types";
@@ -19,15 +19,31 @@ export function BaristaView() {
   const { d, dir } = useI18n();
   const params = useSearchParams();
   const { brewed, addBrewed, user, solvedIds } = useApp();
-  const initialTopic = (TOPICS.find((t) => t.id === params.get("topic"))?.id ?? "greedy") as TopicId;
-  const [topic, setTopic] = useState<TopicId>(initialTopic);
+  const asked = TOPICS.find((t) => t.id === params.get("topic"))?.id;
+  const [chosen, setTopic] = useState<TopicId | null>(asked ?? null);
+  // The server's suggestion, used until the student picks something.
+  const [next, setNext] = useState<{ topic: TopicId; rating: number } | null>(null);
+  const topic = chosen ?? next?.topic ?? "greedy";
   // null until the user moves the slider: follows their level, which only exists after hydration
   const [picked, setPicked] = useState<number | null>(null);
-  const rating = picked ?? Math.min(2000, Math.max(800, Math.round((user?.level ?? 1000) / 100) * 100));
+  const rating = picked ?? (chosen === null && next ? next.rating : null) ?? Math.min(2000, Math.max(800, Math.round((user?.level ?? 1000) / 100) * 100));
   const [failed, setFailed] = useState(false);
   const [stage, setStage] = useState<number | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const stagesRef = useRef<HTMLDivElement>(null);
+
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let live = true;
+    services.ai.plan().then(
+      (plan) => live && setNext(plan?.next ?? null),
+      () => {}, // only a suggestion: the page works without it
+    );
+    return () => {
+      live = false;
+    };
+  }, [userId]);
 
   const brew = async () => {
     setFailed(false);

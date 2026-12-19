@@ -411,6 +411,7 @@ export function SolveWorkspace({
           onClose={() => setChatOpen(false)}
           problem={problem}
           code={source}
+          language={lang}
           result={judge.phase === "done" ? judge.result : lastResult}
           seed={seed}
         />

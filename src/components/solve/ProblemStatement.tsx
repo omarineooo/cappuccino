@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Clock, Cpu, ExternalLink, Lock, Lightbulb } from "lucide-react";
 import type { Problem } from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import { services } from "@/lib/services";
 import { cn, rankFor } from "@/lib/utils";
 import { MathText } from "./MathText";
 
@@ -112,12 +113,25 @@ export function ProblemStatement({ problem, showSteps = true }: { problem: Probl
 /** Hint → idea → approach. Each step is revealed on purpose, in order. */
 function StepByStep({ problem }: { problem: Problem }) {
   const { d, dir } = useI18n();
-  const [open, setOpen] = useState(0);
-  const steps = [
-    { label: d.solve.hint, text: problem.steps.hint },
-    { label: d.solve.idea, text: problem.steps.idea },
-    { label: d.solve.approach, text: problem.steps.approach },
-  ];
+  const [texts, setTexts] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const open = texts.length;
+  const steps = [d.solve.hint, d.solve.idea, d.solve.approach].map((label, i) => ({ label, text: texts[i] }));
+
+  const reveal = async () => {
+    if (loading) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const text = await services.ai.hint(problem, (open + 1) as 1 | 2 | 3);
+      setTexts((all) => [...all, text]);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <section className="rounded-2xl bg-crema-2 p-4 md:p-5" dir={dir}>
@@ -133,8 +147,8 @@ function StepByStep({ problem }: { problem: Problem }) {
             <li key={s.label} className="rounded-xl bg-white/80">
               <button
                 type="button"
-                disabled={!next && !revealed}
-                onClick={() => next && setOpen(i + 1)}
+                disabled={(!next && !revealed) || (next && loading)}
+                onClick={() => next && reveal()}
                 aria-expanded={revealed}
                 className={cn(
                   "flex w-full items-center justify-between gap-3 px-4 py-3 text-start text-sm font-semibold transition-colors",
@@ -146,7 +160,7 @@ function StepByStep({ problem }: { problem: Problem }) {
                   <span className="flex size-6 items-center justify-center rounded-full bg-espresso text-xs text-crema">{i + 1}</span>
                   {s.label}
                 </span>
-                {next && <span className="text-mocha">{d.solve.reveal}</span>}
+                {next && <span className="text-mocha">{loading ? d.common.loading : d.solve.reveal}</span>}
               </button>
               <AnimatePresence initial={false}>
                 {revealed && (
@@ -167,6 +181,11 @@ function StepByStep({ problem }: { problem: Problem }) {
           );
         })}
       </ol>
+      {error && (
+        <p className="mt-3 text-sm text-bad" role="alert" dir="auto">
+          {error}
+        </p>
+      )}
     </section>
   );
 }
