@@ -1,7 +1,7 @@
 import { TOPICS } from "@/lib/data/topics";
 import { DEFAULT_LANGUAGE_IDS } from "../judge0.ts";
 import type { Language } from "@/lib/types";
-import { asInt, asObject, asText, type Raw } from "./parse.ts";
+import { asInt, asObject, asText, dropTags, type Raw } from "./parse.ts";
 import type { AiMessage } from "./providers.ts";
 import { tutor } from "./skills.ts";
 
@@ -64,7 +64,7 @@ export function chatMessages(body: Raw): Chat | null {
   const language = typeof body.language === "string" && Object.hasOwn(DEFAULT_LANGUAGE_IDS, body.language) ? (body.language as Language) : undefined;
   const opening: AiMessage[] = [
     { role: "system", content: tutor({ verdict, language, locale: body.locale === "ar" ? "ar" : "en", hasProblem: facts.length > 0 }) },
-    ...(facts.length ? [{ role: "user" as const, content: `<context>\n${facts.join("\n").replace(/<\s*\/?\s*context\s*>/gi, "")}\n</context>` }] : []),
+    ...(facts.length ? [{ role: "user" as const, content: `<context>\n${dropTags(facts.join("\n"), "context")}\n</context>` }] : []),
   ];
   // The last three turns, so that a request split over two messages is seen whole.
   const asked = messages.filter((m) => m.role === "user").slice(-3).map((m) => m.content).join("\n").slice(-3000);
