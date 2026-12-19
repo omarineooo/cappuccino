@@ -5,6 +5,9 @@ import { supabaseAuth } from "./supabase/auth";
 import { supabaseProfile } from "./supabase/profile";
 import { supabaseProblems } from "./supabase/problems";
 import { liveCodeforces } from "./codeforces";
+import { judge0Judge } from "./judge0";
+import { liveAi } from "./ai";
+import { backendConfig } from "./config";
 
 /**
  * Single switchboard for every backend.
@@ -27,9 +30,9 @@ export const services: {
   auth: isSupabaseConfigured ? supabaseAuth : mockAuth,
   profile: isSupabaseConfigured ? supabaseProfile : mockProfile,
   problems: isSupabaseConfigured ? supabaseProblems : mockProblems,
-  judge: mockJudge,
+  judge: backendConfig.judge0 ? judge0Judge : mockJudge,
   codeforces: liveCodeforces,
-  ai: mockAi,
+  ai: backendConfig.ai ? liveAi : mockAi,
 };
 
 export const IS_DEMO = !isSupabaseConfigured;

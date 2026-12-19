@@ -78,33 +78,21 @@ export const mockAi: AiService = {
     };
   },
 
-  async *chat(ctx, history) {
-    const last = history[history.length - 1]?.content.toLowerCase() ?? "";
-    const ar = ctx.locale === "ar";
-    let answer: string;
+  /**
+   * No model is connected in this build, so Barista says exactly that instead of
+   * inventing advice. The live implementation is ../ai.ts: setting AI_API_KEY
+   * switches the switchboard over to it with no other change.
+   */
+  async *chat(ctx) {
+    const answer =
+      ctx.locale === "ar"
+        ? "لسه مفيش موديل متوصل بالـ Barista، فمش هقدر أجاوبك على السؤال ده بجدية. اللي شغال دلوقتي وحقيقي: نص المسألة، الأمثلة، والمصحح. أول ما الموديل يتوصل هقدر أشوف كودك والمسألة وأساعدك خطوة بخطوة."
+        : "Barista's model is not connected yet, so I can't answer this one for real. What is real right now: the statement, the samples and the judge. Once the model is connected I'll have your code and the problem in front of me and can help step by step.";
 
-    if (/learn|study|master|اتعلم|أتعلم|اذاكر|أذاكر|أتقن|اتقن/.test(last)) {
-      answer = ar
-        ? "عشان تتقن الجزء ده: ابدأ بمسألتين سهلين من نفس الموضوع، وبعدين جرّب تكتب الحل من غير ما تبص على الشرح، وراجع الحالات الحدّية (أصغر وأكبر قيمة) قبل ما تبعت. ولو حابب أولّدلك مسألة تدريب في Barista قولّي."
-        : "To master this: solve two easier problems on the same topic, then rewrite the solution without looking at the idea, and always test the smallest and largest inputs before submitting. Want me to brew a practice problem in Barista?";
-    } else if (/hint|تلميح|ساعدني/.test(last)) {
-      answer = ctx.problem?.steps.hint ?? (ar ? "ابدأ بأصغر حالة ممكنة وجرّبها بإيدك." : "Start with the smallest possible input and solve it by hand.");
-    } else if (ctx.result && ctx.result.verdict !== "accepted") {
-      const t = ctx.result.failedTest;
-      answer = ar
-        ? `الحل وقف عند الاختبار ${t ?? 1}. ده معناه إن الفكرة غالبًا صح للحالات البسيطة، بس فيه حالة مش متغطية. راجع حدود المدخلات في المسألة، وجرّب أكبر قيمة ممكنة على الورق. لو فيه مجموع أو ضرب، اتأكد إنك مستخدم long long.`
-        : `Your solution stopped at test ${t ?? 1}. The idea likely works for small cases, but one case is not covered. Re-read the input limits and try the largest values on paper. If you add or multiply large numbers, use long long.`;
-    } else {
-      answer = ar
-        ? "سؤال كويس. قسّم المسألة لخطوات: اقرا المدخلات، حدد اللي محتاج تحسبه، وبعدين فكّر في أبسط طريقة صح قبل الأسرع."
-        : "Good question. Break it down: read the input, name what you need to compute, then find the simplest correct method before the fastest one.";
-    }
-
-    await sleep(380);
-    const words = answer.split(/(\s+)/);
-    for (const w of words) {
-      await sleep(w.trim() ? 28 : 0);
-      yield w;
+    await sleep(320);
+    for (const word of answer.split(/(\s+)/)) {
+      if (word.trim()) await sleep(18);
+      yield word;
     }
   },
 };

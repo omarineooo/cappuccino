@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, MessageCircle, Play, RotateCcw, Send, TriangleAlert } from "lucide-react";
 import type { JudgeResult, Language, Problem } from "@/lib/types";
@@ -15,14 +15,13 @@ import { Button } from "@/components/ui/Button";
 import { ProblemStatement } from "./ProblemStatement";
 import { VerdictPanel, type JudgeState } from "./VerdictPanel";
 import { ChatPanel } from "./ChatPanel";
+import { clearCode, clearVerdict, readCode, readVerdict, writeCode, writeVerdict, type StoredVerdict } from "@/lib/storage/drafts";
 import { LANGUAGES, STARTER } from "./starter";
 
 const CodeEditor = dynamic(() => import("./CodeEditor"), {
   ssr: false,
   loading: () => <div className="h-full animate-pulse bg-night" />,
 });
-
-const draftKey = (id: string, lang: Language) => `cappuccino.draft.${id}.${lang}`;
 
 export function SolveWorkspace({
   problem,
@@ -49,10 +48,16 @@ export function SolveWorkspace({
   const [chatOpen, setChatOpen] = useState(false);
   const [seed, setSeed] = useState<{ id: number; text: string } | null>(null);
   const [lastResult, setLastResult] = useState<JudgeResult | undefined>(undefined);
+  /** The verdict of the last run on this problem, read back from storage. */
+  const [saved, setSaved] = useState<StoredVerdict | null>(null);
+
+  // Read after mount: the server has no storage, so the first paint shows no verdict.
+  useEffect(() => {
+    setSaved(readVerdict(problem.id));
+  }, [problem.id]);
 
   // The placement test always starts from clean starter code
-  const loadDraft = (l: Language) =>
-    (!placement && typeof window !== "undefined" && window.localStorage.getItem(draftKey(problem.id, l))) || STARTER[l];
+  const loadDraft = (l: Language) => (!placement && readCode(problem.id, l)) || STARTER[l];
   const source = code ?? loadDraft(lang);
 
   const changeLang = (l: Language) => {
@@ -65,7 +70,8 @@ export function SolveWorkspace({
     (v: string) => {
       setCode(v);
       setError(null);
-      if (!placement) window.localStorage.setItem(draftKey(problem.id, lang), v);
+      // A full disk must not break typing: writeCode swallows the failure.
+      if (!placement) writeCode(problem.id, lang, v);
     },
     [problem.id, lang, placement],
   );
@@ -83,12 +89,35 @@ export function SolveWorkspace({
     setError(null);
     setTab("code");
     setJudge({ phase: "running", test: 0, total: judgeMode === "samples" ? problem.samples.length : 1, mode: judgeMode });
-    const result = await services.judge.judge({ problem, language: lang, code, mode: judgeMode }, (test, total) =>
-      setJudge({ phase: "running", test, total, mode: judgeMode }),
-    );
+    let result: JudgeResult;
+    try {
+      result = await services.judge.judge({ problem, language: lang, code, mode: judgeMode }, (test, total) =>
+        setJudge({ phase: "running", test, total, mode: judgeMode }),
+      );
+    } catch (failure) {
+      // A refused submission, an exhausted judge quota or a judge fault: say it
+      // and go back to idle instead of leaving "Judging" on screen forever.
+      setJudge({ phase: "idle" });
+      setError(failure instanceof Error && failure.message ? failure.message : d.solve.judgeFailed);
+      return;
+    }
     const diagnosis = diagnose(result, problem);
     setLastResult(result);
     setJudge({ phase: "done", result, diagnosis, mode: judgeMode });
+
+    // Kept for the next visit, and shown there as the last run, never as fresh.
+    const record: StoredVerdict = {
+      verdict: result.verdict,
+      passedTests: result.passedTests,
+      totalTests: result.totalTests,
+      failedTest: result.failedTest,
+      timeMs: result.timeMs,
+      memoryKb: result.memoryKb,
+      language: lang,
+      at: new Date().toISOString(),
+    };
+    writeVerdict(problem.id, record);
+    setSaved(record);
 
     if (judgeMode === "full") {
       // Placement attempts measure the level; they are not practice, so they stay
@@ -116,8 +145,14 @@ export function SolveWorkspace({
     setChatOpen(true);
   };
 
+  /** The only thing that clears a saved draft: he asks for it. */
   const resetCode = () => {
-    window.localStorage.removeItem(draftKey(problem.id, lang));
+    clearCode(problem.id, lang);
+    clearVerdict(problem.id);
+    setSaved(null);
+    setLastResult(undefined);
+    setJudge({ phase: "idle" });
+    setError(null);
     setCode(STARTER[lang]);
   };
 
@@ -233,8 +268,22 @@ export function SolveWorkspace({
           />
         </div>
 
-        <VerdictPanel state={judge} onAsk={placement ? undefined : ask} />
+        <VerdictPanel state={judge} onAsk={placement ? undefined : ask} lastResult={saved} />
       </section>
+
+      {/* Barista is reachable from anywhere on this page, not only from Discuss. */}
+      {!placement && !chatOpen && (
+        <button
+          type="button"
+          onClick={() => setChatOpen(true)}
+          className="fixed bottom-5 end-5 z-40 inline-flex items-center gap-2 rounded-full bg-espresso px-4 py-3 text-sm font-semibold text-crema shadow-[var(--shadow-lift)] transition-transform hover:scale-[1.03] active:scale-95 lg:bottom-6 lg:end-6"
+          aria-label={d.solve.baristaOpen}
+          title={d.solve.baristaOpen}
+        >
+          <MessageCircle className="size-5" aria-hidden />
+          <span className="hidden sm:inline">{d.chat.title}</span>
+        </button>
+      )}
 
       {!placement && (
         <ChatPanel

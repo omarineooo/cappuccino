@@ -6,22 +6,48 @@ import type { Diagnosis, JudgeResult } from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { verdictStyle } from "@/components/ui/Verdict";
 import { cn } from "@/lib/utils";
+import { backendConfig } from "@/lib/services/config";
+import type { StoredVerdict } from "@/lib/storage/drafts";
 
 export type JudgeState =
   | { phase: "idle" }
   | { phase: "running"; test: number; total: number; mode: "samples" | "full" }
   | { phase: "done"; result: JudgeResult; diagnosis?: Diagnosis; mode: "samples" | "full" };
 
-export function VerdictPanel({ state, onAsk }: { state: JudgeState; onAsk?: () => void }) {
+export function VerdictPanel({
+  state,
+  onAsk,
+  lastResult,
+}: {
+  state: JudgeState;
+  onAsk?: () => void;
+  /** The verdict of the last run on this problem, kept across visits. Never shown as fresh. */
+  lastResult?: StoredVerdict | null;
+}) {
   const { d } = useI18n();
 
   return (
     <div className="min-h-[76px] border-t border-crema/10 bg-night-2 px-4 py-3 text-crema" aria-live="polite">
       <AnimatePresence mode="wait" initial={false}>
         {state.phase === "idle" && (
-          <motion.p key="idle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="py-3 text-sm text-crema/50">
-            {d.solve.demoJudge}
-          </motion.p>
+          <motion.div key="idle" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="py-3 text-sm text-crema/50">
+            {lastResult ? (
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>{d.solve.lastRun}:</span>
+                <span className="font-medium text-crema/70">{d.verdict[lastResult.verdict]}</span>
+                {lastResult.failedTest && lastResult.verdict !== "accepted" && lastResult.verdict !== "compilation_error" ? (
+                  <span>
+                    {d.solve.on} {lastResult.failedTest}
+                  </span>
+                ) : null}
+                <span dir="ltr" className="tabular-nums">
+                  {d.solve.passed} {lastResult.passedTests}/{lastResult.totalTests} · {lastResult.timeMs} ms
+                </span>
+              </p>
+            ) : (
+              <p>{backendConfig.judge0 ? d.solve.readyJudge : d.solve.demoJudge}</p>
+            )}
+          </motion.div>
         )}
 
         {state.phase === "running" && (

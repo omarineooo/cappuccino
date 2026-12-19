@@ -10,18 +10,31 @@
  *   node scripts/import-problems.mjs --limit 50      # quick test
  *   node scripts/import-problems.mjs --dry-run       # fetch + map, write nothing
  *   node scripts/import-problems.mjs --max-bytes 200000000
+ *   node scripts/import-problems.mjs --from-rating 1400          # resume upward
+ *   node scripts/import-problems.mjs --max-test-bytes 2000000    # per-test cap
+ *   node scripts/import-problems.mjs --clean-empty-tests         # repair stored rows
  *
  * Plain Node (18+), no dependencies: it talks to Supabase's REST API with fetch.
  *
  * Re-running is safe: problems are upserted by id and a problem's tests are
  * replaced as a unit.
  *
+ * A test row is only stored when it has an expected output: a test with an empty
+ * one can only ever "pass", because a program that prints nothing matches it.
+ * --clean-empty-tests deletes the rows already stored that way.
+ *
+ * No single bad row can end a run. A test row bigger than --max-test-bytes
+ * (default 1.5 MB) is dropped and logged; a problem whose tests keep failing is
+ * recorded and skipped; a problem row that PostgREST rejects is skipped and
+ * counted. The run always finishes with the list of problems that ended up with
+ * no hidden tests, because those are the ones that will judge on samples only.
+ *
  * Env (from the environment or .env.local):
  *   SUPABASE_URL or NEXT_PUBLIC_SUPABASE_URL
  *   SUPABASE_SERVICE_ROLE_KEY   (server-only key; never commit it)
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 // ---------------------------------------------------------------------------
@@ -51,6 +64,13 @@ const OPTIONS = {
   testsOnly: has("tests-only"),
   /** Write titles/ratings only, when the dataset is unreachable. */
   metadataOnly: has("metadata-only"),
+  /**
+   * A single test row bigger than this is skipped instead of sent: one 6.6 MB
+   * row timed out and took a whole run down with it.
+   */
+  maxTestBytes: Number(flag("max-test-bytes", 1_500_000)) || 1_500_000,
+  /** Delete already-stored test rows whose expected output is empty. */
+  cleanEmptyTests: has("clean-empty-tests"),
 };
 
 // ---------------------------------------------------------------------------
@@ -106,6 +126,13 @@ let CONFIG = String(flag("config", "default"));
 const SPLIT = "train";
 const PAGE = 50;
 const BYTES = (value) => Buffer.byteLength(JSON.stringify(value), "utf8");
+/**
+ * A lone surrogate cannot be encoded as UTF-8, so the bytes of such a test are
+ * already lost. Sending it to the judge only produces a Wrong answer for a
+ * correct program, so the row is dropped instead.
+ */
+const LONE_SURROGATE = /(?:[\uD800-\uDBFF](?![\uDC00-\uDFFF]))|(?:(?<![\uD800-\uDBFF])[\uDC00-\uDFFF])/;
+const unencodable = (value) => LONE_SURROGATE.test(value ?? "");
 const mb = (bytes) => (bytes >= 1_000_000 ? (bytes / 1_000_000).toFixed(1) + " MB" : Math.round(bytes / 1000) + " KB");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -114,6 +141,9 @@ const WRITE_TIMEOUT = 60_000;   // one Supabase write
 /** One problem_tests request carries at most this many rows, or this many bytes. */
 const CHUNK_ROWS = 50;
 const CHUNK_BYTES = 1_000_000;
+/** Problems are small next to their tests: 20 rows or 1 MB per request. */
+const PROBLEM_CHUNK_ROWS = 20;
+const PROBLEM_CHUNK_BYTES = 1_000_000;
 const READ_TIMEOUT = 25_000;    // one Supabase read
 const ATTEMPTS = 4;
 
@@ -355,14 +385,40 @@ function mapDatasetRow(row) {
   // The statement's samples live in problems.samples; these are the hidden
   // tests the judge runs. Which of them happen to repeat a sample is not
   // recorded, because the dataset does not say.
-  const testRows = tests.map((test, i) => ({
-    problem_id: id,
-    position: i + 1,
-    input: test?.input ?? "",
-    output: test?.output ?? "",
-  }));
+  //
+  // A row over the per-test cap is dropped here, before anything is sent: one
+  // oversized row makes PostgREST time out, and it is the row, not the run,
+  // that should give way.
+  const testRows = [];
+  const oversized = [];
+  let emptyOutput = 0;
+  let invalidText = 0;
+  tests.forEach((test, i) => {
+    const row = {
+      problem_id: id,
+      position: i + 1,
+      input: test?.input ?? "",
+      output: test?.output ?? "",
+    };
+    // A test with no expected output can only ever pass: a program that prints
+    // nothing matches it, so it would hand out verdicts nobody earned.
+    if (!row.output.trim()) {
+      emptyOutput += 1;
+      return;
+    }
+    if (unencodable(row.input) || unencodable(row.output)) {
+      invalidText += 1;
+      return;
+    }
+    const size = BYTES(row);
+    if (size > OPTIONS.maxTestBytes) {
+      oversized.push({ position: i + 1, bytes: size });
+      return;
+    }
+    testRows.push(row);
+  });
 
-  return { problem, tests: testRows };
+  return { problem, tests: testRows, oversized, emptyOutput, invalidText };
 }
 
 function mapCodeforcesRow(row) {
@@ -399,13 +455,13 @@ function describe(error) {
 }
 
 /** Splits rows so no single request is too big: rows first, then bytes. */
-function chunkRows(rows) {
+function chunkRows(rows, maxRows = CHUNK_ROWS, maxBytes = CHUNK_BYTES) {
   const chunks = [];
   let current = [];
   let bytes = 0;
   for (const row of rows) {
     const size = BYTES(row);
-    if (current.length && (current.length >= CHUNK_ROWS || bytes + size > CHUNK_BYTES)) {
+    if (current.length && (current.length >= maxRows || bytes + size > maxBytes)) {
       chunks.push(current);
       current = [];
       bytes = 0;
@@ -462,23 +518,103 @@ async function deleteTestsFor(ids) {
   });
 }
 
-/** Upsert problems, then replace their tests. Falls back to delete+insert. */
-async function writeBatch(problems, tests) {
-  if (problems.length) {
-    await post("problems", "?on_conflict=id", problems, "resolution=merge-duplicates,return=minimal");
+/**
+ * Upsert problems, then replace their tests.
+ *
+ * Nothing in here may end the run. One rejected statement or one timed-out
+ * tests write is recorded in `report` and skipped: losing a single problem is
+ * recoverable with another run, losing the whole import is not.
+ */
+async function writeBatch(problems, tests, report) {
+  const writtenProblems = await writeProblems(problems, report);
+  const failed = new Set(report.problemsFailed.map((entry) => entry.id));
+  const writtenTests = await writeTests(
+    tests.filter((row) => !failed.has(row.problem_id)),
+    report,
+  );
+  return { writtenProblems, writtenTests };
+}
+
+async function writeProblems(problems, report) {
+  if (!problems.length) return 0;
+  let written = 0;
+
+  for (const chunk of chunkRows(problems, PROBLEM_CHUNK_ROWS, PROBLEM_CHUNK_BYTES)) {
+    try {
+      await post("problems", "?on_conflict=id", chunk, "resolution=merge-duplicates,return=minimal");
+      written += chunk.length;
+      continue;
+    } catch (error) {
+      if (chunk.length === 1) {
+        skipProblem(chunk[0], error, report);
+        continue;
+      }
+      // One bad row must not take its neighbours with it: retry them one by one.
+      console.log(`  problems write of ${chunk.length} rows failed (${describe(error)}); writing them one by one`);
+    }
+
+    for (const row of chunk) {
+      try {
+        await post("problems", "?on_conflict=id", row, "resolution=merge-duplicates,return=minimal");
+        written += 1;
+      } catch (error) {
+        skipProblem(row, error, report);
+      }
+    }
   }
 
-  if (!tests.length) return;
+  return written;
+}
 
-  for (const chunk of chunkRows(tests)) {
+function skipProblem(row, error, report) {
+  const reason = describe(error);
+  report.problemsFailed.push({ id: row.id, reason });
+  console.log(`  skipped problem ${row.id}: ${reason}`);
+}
+
+async function writeTests(tests, report) {
+  if (!tests.length) return 0;
+
+  // Grouped by problem, so a failure costs one problem's tests and nothing else.
+  const byProblem = new Map();
+  for (const row of tests) {
+    const list = byProblem.get(row.problem_id);
+    if (list) list.push(row);
+    else byProblem.set(row.problem_id, [row]);
+  }
+
+  let written = 0;
+  for (const [id, rows] of byProblem) {
     try {
-      await post("problem_tests", "?on_conflict=problem_id,position", chunk, "resolution=merge-duplicates,return=minimal");
+      for (const chunk of chunkRows(rows)) {
+        await postTests(chunk);
+        written += chunk.length;
+      }
     } catch (error) {
-      if (!/unique|exclusion|constraint/i.test(String(error.message))) throw error;
-      // No unique index on (problem_id, position): replace the whole set instead.
-      await deleteTestsFor([...new Set(chunk.map((t) => t.problem_id))]);
-      await post("problem_tests", "", chunk);
+      // A half-written test set is worse than none: the judge would silently run
+      // fewer tests. Clear whatever landed and record the problem instead.
+      try {
+        await deleteTestsFor([id]);
+      } catch {
+        // best effort: the row count is reported either way
+      }
+      report.noTests.push({ id, reason: `tests write failed: ${describe(error)}` });
+      console.log(`  skipped tests for ${id}: ${describe(error)}`);
     }
+  }
+
+  return written;
+}
+
+/** One tests chunk, falling back to delete+insert when there is no unique index. */
+async function postTests(chunk) {
+  try {
+    await post("problem_tests", "?on_conflict=problem_id,position", chunk, "resolution=merge-duplicates,return=minimal");
+  } catch (error) {
+    if (!/unique|exclusion|constraint/i.test(String(error.message))) throw error;
+    // No unique index on (problem_id, position): replace the whole set instead.
+    await deleteTestsFor([...new Set(chunk.map((t) => t.problem_id))]);
+    await post("problem_tests", "", chunk);
   }
 }
 
@@ -508,11 +644,100 @@ async function verifyTests(problemIds, sent) {
   }
 }
 
+/** One entry per problem, first reason wins. */
+function dedupeById(entries) {
+  const seen = new Set();
+  const out = [];
+  for (const entry of entries) {
+    if (seen.has(entry.id)) continue;
+    seen.add(entry.id);
+    out.push(entry);
+  }
+  return out;
+}
+
+/**
+ * Deletes stored test rows whose expected output is empty.
+ *
+ * They poison a problem silently: any program that prints nothing is Accepted
+ * on them. Rows are found by reading id, problem_id and output in pages and
+ * deleting exactly the ids that are blank, so no good row is touched.
+ */
+async function cleanEmptyTests() {
+  console.log("Looking for stored test rows that cannot be judged (empty output, or bytes that are not UTF-8)...");
+
+  const bad = [];
+  let scanned = 0;
+  for (let offset = 0; ; offset += 1000) {
+    const rows = await withRetry("read problem_tests", async () => {
+      const res = await fetch(rest("problem_tests", `?select=id,problem_id,input,output&order=id&limit=1000&offset=${offset}`), {
+        headers: authHeaders(),
+        signal: AbortSignal.timeout(READ_TIMEOUT),
+      });
+      if (!res.ok) {
+        const error = new Error(`problem_tests: ${res.status} ${(await res.text()).slice(0, 200)}`);
+        error.status = res.status;
+        throw error;
+      }
+      return res.json();
+    });
+
+    if (!Array.isArray(rows) || !rows.length) break;
+    scanned += rows.length;
+    for (const row of rows) {
+      const blank = !String(row.output ?? "").trim();
+      if (blank || unencodable(row.input) || unencodable(row.output)) {
+        bad.push({ id: row.id, problemId: row.problem_id, why: blank ? "empty output" : "unencodable" });
+      }
+    }
+    if (rows.length < 1000) break;
+  }
+
+  const problems = new Set(bad.map((row) => row.problemId));
+  const blanks = bad.filter((row) => row.why === "empty output").length;
+  console.log(
+    `Scanned ${scanned} rows: ${bad.length} cannot be used (${blanks} with an empty expected output, ` +
+      `${bad.length - blanks} that cannot be encoded as UTF-8), across ${problems.size} problems.`,
+  );
+  if (!bad.length) return;
+
+  let deleted = 0;
+  for (let i = 0; i < bad.length; i += 100) {
+    const ids = bad.slice(i, i + 100).map((row) => row.id);
+    await withRetry("delete empty-output tests", async () => {
+      const res = await fetch(rest("problem_tests", `?id=in.(${ids.join(",")})`), {
+        method: "DELETE",
+        headers: authHeaders(),
+        signal: AbortSignal.timeout(WRITE_TIMEOUT),
+      });
+      if (!res.ok) {
+        const error = new Error(`delete problem_tests: ${res.status} ${(await res.text()).slice(0, 200)}`);
+        error.status = res.status;
+        throw error;
+      }
+    });
+    deleted += ids.length;
+    console.log(`  deleted ${deleted}/${bad.length}`);
+  }
+
+  console.log("");
+  console.log(`Deleted ${deleted} unusable rows, across ${problems.size} problems.`);
+  console.log("A problem that lost all of its tests now judges on its statement samples only.");
+  console.log("To refill those, re-run: node scripts/import-problems.mjs --tests-only --from-rating 800");
+}
+
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 async function main() {
   const started = Date.now();
+
+  // A repair run: touch only the stored rows, never the dataset.
+  if (OPTIONS.cleanEmptyTests) {
+    await cleanEmptyTests();
+    return;
+  }
+
   const mode = await probeReader();
 
   let testsVerified = false;
@@ -525,6 +750,17 @@ async function main() {
     batches: 0,
   };
   const failedPages = [];
+  /**
+   * What did not land, kept for the closing summary. `noTests` is the important
+   * one: those problems are in the table but will judge on samples only.
+   */
+  const report = {
+    oversized: 0,
+    emptyOutput: 0,
+    invalidText: 0,
+    noTests: [],
+    problemsFailed: [],
+  };
   const existing = await loadExistingIds();
   const skippedTotal = () => Object.values(totals.skipped).reduce((a, b) => a + b, 0);
   const problems = [];
@@ -535,26 +771,55 @@ async function main() {
   const flush = async () => {
     if (!problems.length && !tests.length) return;
     const bytes = problems.reduce((sum, p) => sum + BYTES(p), 0) + tests.reduce((sum, t) => sum + BYTES(t), 0);
+    let written = { writtenProblems: 0, writtenTests: 0 };
     if (!OPTIONS.dryRun) {
       const problemIds = problems.map((p) => p.id);
-      await writeBatch(problems, tests);
+      // Counts are what actually landed, not what was queued.
+      written = await writeBatch(problems, tests, report);
+      totals.imported += written.writtenProblems;
+      totals.tests += written.writtenTests;
       // Once per run, read the rows back: an empty table is the one failure that
       // looks like success, because PostgREST answers 201 either way.
       if (!testsVerified && tests.length && problemIds.length) {
         testsVerified = true;
         await verifyTests(problemIds, tests.length);
       }
+    } else {
+      written.writtenProblems = problems.length;
+      written.writtenTests = tests.length;
+      totals.imported += problems.length;
+      totals.tests += tests.length;
     }
-    totals.imported += problems.length;
-    totals.tests += tests.length;
     totals.bytes += bytes;
     totals.batches += 1;
     console.log(
-      `[batch ${totals.batches}] ${problems.length} problems · ${totals.imported} total · ${totals.tests} tests · ` +
+      `[batch ${totals.batches}] ${written.writtenProblems} problems · ${totals.imported} total · ${totals.tests} tests · ` +
         `~${mb(totals.bytes)} · skipped ${skippedTotal()}${lastBand ? ` · rating ${lastBand}` : ""}`,
     );
     problems.length = 0;
     tests.length = 0;
+  };
+
+  const noteDropped = (mapped) => {
+    if (mapped.emptyOutput) report.emptyOutput += mapped.emptyOutput;
+    if (mapped.invalidText) report.invalidText += mapped.invalidText;
+    if (!mapped.oversized?.length) return;
+    report.oversized += mapped.oversized.length;
+    for (const item of mapped.oversized) {
+      console.log(
+        `  dropped test ${item.position} of ${mapped.problem.id}: ${mb(item.bytes)} is over the ` +
+          `${mb(OPTIONS.maxTestBytes)} per-test cap`,
+      );
+    }
+  };
+
+  /** Why a problem ended up with no hidden tests, in the summary's words. */
+  const noTestsReason = (mapped) => {
+    const parts = [];
+    if (mapped.emptyOutput) parts.push(`${mapped.emptyOutput} with empty output`);
+    if (mapped.invalidText) parts.push(`${mapped.invalidText} that cannot be encoded as UTF-8`);
+    if (mapped.oversized?.length) parts.push(`${mapped.oversized.length} over the size cap`);
+    return parts.length ? `no usable tests (${parts.join(", ")})` : "no tests in the dataset";
   };
 
   const consider = async (mapped) => {
@@ -562,6 +827,11 @@ async function main() {
       totals.already += 1;
       if (!OPTIONS.testsOnly) return true;
       // --tests-only: the problem is already there, only its tests are missing.
+      noteDropped(mapped);
+      if (!mapped.tests.length) {
+        report.noTests.push({ id: mapped.problem.id, reason: noTestsReason(mapped) });
+        return true;
+      }
       const testBytes = mapped.tests.reduce((sum, t) => sum + BYTES(t), 0);
       if (totals.bytes + testBytes > OPTIONS.maxBytes) {
         stopped = { reason: "budget", band: lastBand, id: mapped.problem.id, detail: "tests would pass the budget" };
@@ -576,6 +846,7 @@ async function main() {
       totals.skipped[mapped.skip] = (totals.skipped[mapped.skip] || 0) + 1;
       return;
     }
+    noteDropped(mapped);
     const bytes = BYTES(mapped.problem) + mapped.tests.reduce((sum, t) => sum + BYTES(t), 0);
     // Leave room for the whole batch inside the budget, never split a problem.
     if (totals.bytes + bytes > OPTIONS.maxBytes) {
@@ -596,6 +867,9 @@ async function main() {
     existing.add(mapped.problem.id);
     problems.push(mapped.problem);
     tests.push(...mapped.tests);
+    if (!mapped.tests.length) {
+      report.noTests.push({ id: mapped.problem.id, reason: noTestsReason(mapped) });
+    }
     if (problems.length >= OPTIONS.batch) await flush();
     return true;
   };
@@ -691,6 +965,40 @@ async function main() {
   }
   console.log(`Estimated payload written: ~${mb(totals.bytes)}${OPTIONS.dryRun ? " (dry run, nothing written)" : ""}.`);
   console.log(reasons ? `Skipped ${skippedTotal()}: ${reasons}.` : "Skipped 0.");
+
+  // What did not land. A problem without hidden tests still works, it just
+  // judges on its statement samples, so it has to be named, not hidden.
+  if (report.emptyOutput) {
+    console.log(`Test rows dropped for empty output: ${report.emptyOutput} (a test with no expected output can only ever pass).`);
+  }
+  if (report.invalidText) {
+    console.log(`Test rows dropped as unencodable: ${report.invalidText} (a lone surrogate cannot be sent as UTF-8).`);
+  }
+  if (report.oversized) {
+    console.log(`Test rows dropped for size: ${report.oversized} (cap ${mb(OPTIONS.maxTestBytes)} per row, --max-test-bytes).`);
+  }
+  if (report.problemsFailed.length) {
+    console.log(`Problems not written at all: ${report.problemsFailed.length}`);
+    for (const entry of report.problemsFailed.slice(0, 20)) console.log(`  ${entry.id}: ${entry.reason}`);
+    if (report.problemsFailed.length > 20) console.log(`  ...and ${report.problemsFailed.length - 20} more`);
+  }
+  const noTests = dedupeById(report.noTests);
+  if (noTests.length) {
+    console.log("");
+    console.log(`Problems stored without hidden tests: ${noTests.length}. These judge on their samples only.`);
+    const shown = noTests.slice(0, 40);
+    console.log("  " + shown.map((entry) => entry.id).join(", ") + (noTests.length > shown.length ? ", ..." : ""));
+    if (noTests.length > shown.length) {
+      const file = resolve(process.cwd(), "import-no-tests.txt");
+      try {
+        writeFileSync(file, noTests.map((entry) => `${entry.id}\t${entry.reason}`).join("\n") + "\n");
+        console.log(`  Full list (id and reason) written to ${file}`);
+      } catch (error) {
+        console.log(`  Could not write the full list: ${describe(error)}`);
+      }
+    }
+    console.log("  To retry them later: re-run with --tests-only (unusable rows are skipped again).");
+  }
   if (stopped?.reason === "budget") {
     console.log("");
     console.log(`Stopped in the ${stopped.band} rating band: ${stopped.detail}.`);

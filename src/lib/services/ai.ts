@@ -1,63 +1,58 @@
 import type { AiService } from "./contracts";
-import type { AiRequestBody, AiStreamEvent } from "./protocol";
+import type { GenerateRequest } from "./contracts";
 import type { Problem } from "@/lib/types";
 import { readEventStream } from "./sse";
 import { mockAi } from "./mock/ai";
 
 /**
- * Real AiService: the browser posts to /api/ai and reads the answer as a stream.
- * The model key stays on the server; this file only knows the route.
+ * Real Barista: the browser posts to /api/ai/chat and the server talks to the
+ * model, so the key stays server-side. Nothing else in the app changes when a
+ * key is added: the switchboard picks this file as soon as AI_API_KEY is set.
  */
-export const aiService: AiService = {
-  async generateProblem({ topic, rating }, onStage) {
-    const response = await fetch("/api/ai", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "generate", topic, rating } satisfies AiRequestBody),
-    });
 
-    // The build says the model is live but the server disagrees: keep the app usable.
-    if (response.status === 503) return mockAi.generateProblem({ topic, rating }, onStage);
-    if (!response.ok) throw new Error(await failureMessage(response));
+type AiEvent = { type: "text"; text: string } | { type: "error"; message: string };
 
-    let problem: Problem | undefined;
-    for await (const event of readEventStream<AiStreamEvent>(response)) {
-      if (event.type === "stage") onStage?.(event.stage);
-      else if (event.type === "problem") problem = event.problem;
-      else if (event.type === "error") throw new Error(event.message);
-    }
-
-    if (!problem) throw new Error("Barista closed the connection before the problem was ready.");
-    return problem;
+export const liveAi: AiService = {
+  generateProblem(req: GenerateRequest, onStage?: (stage: number) => void): Promise<Problem> {
+    // Brewing a whole verified problem is a bigger job than a chat turn and is not
+    // wired yet, so it keeps using the template generator. Chat is the real one.
+    return mockAi.generateProblem(req, onStage);
   },
 
-  async *chat(ctx, history) {
-    const response = await fetch("/api/ai", {
+  async *chat(context, history) {
+    const response = await fetch("/api/ai/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "chat", context: ctx, messages: history } satisfies AiRequestBody),
+      body: JSON.stringify({
+        problem: context.problem
+          ? {
+              id: context.problem.id,
+              title: context.problem.title,
+              rating: context.problem.rating,
+              statement: context.problem.statement,
+              inputFormat: context.problem.inputFormat,
+              outputFormat: context.problem.outputFormat,
+              samples: context.problem.samples,
+            }
+          : null,
+        code: context.code ?? null,
+        result: context.result ?? null,
+        locale: context.locale,
+        messages: history.map((message) => ({ role: message.role, content: message.content })),
+      }),
     });
 
-    if (response.status === 503) {
-      yield* mockAi.chat(ctx, history);
-      return;
+    if (!response.ok) {
+      const message = await response
+        .json()
+        .then((data: { message?: string }) => data.message)
+        .catch(() => null);
+      throw new Error(message ?? `Barista is not reachable right now (HTTP ${response.status}).`);
     }
-    if (!response.ok) throw new Error(await failureMessage(response));
 
-    for await (const event of readEventStream<AiStreamEvent>(response)) {
-      if (event.type === "delta") yield event.text;
+    for await (const event of readEventStream<AiEvent>(response)) {
+      if (event.type === "text") yield event.text;
       else if (event.type === "error") throw new Error(event.message);
     }
   },
 };
-
-async function failureMessage(response: Response): Promise<string> {
-  try {
-    const data = (await response.json()) as { error?: string; message?: string };
-    if (data.message) return data.message;
-    if (data.error) return data.error;
-  } catch {
-    // not JSON
-  }
-  return `Barista answered HTTP ${response.status}.`;
-}
