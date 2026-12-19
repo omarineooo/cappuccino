@@ -42,3 +42,10 @@ export function fenced(text: string, ...tags: string[]): string | undefined {
 
 /** True when a hint gives the program away. */
 export const looksLikeCode = (text: string) => /```|#include|int main|public static|def \w+\(|for ?\(|while ?\(|std::|;\s*\n/.test(text);
+
+/**
+ * Removes our own tags from text we did not write, so that it cannot end its block
+ * early. The mark left behind matters: deleting the tag would let the halves around
+ * it join into a new one ("</con</context>text>").
+ */
+export const dropTags = (text: string, ...tags: string[]) => text.replace(new RegExp(`<\\s*/?\\s*(?:${tags.join("|")})\\s*>`, "gi"), "[tag]");
