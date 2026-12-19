@@ -2,8 +2,8 @@
 
 Judge0 runs code written by strangers, and its workers have to be privileged
 containers. So it lives alone in a virtual machine, and everything valuable
-(Supabase service key, AI keys, the site) stays outside it. Container hosts such as
-Vercel or Railway cannot run it.
+(Supabase service key, AI keys, the site) stays outside it. Container services
+(Vercel, or a normal Railway service) cannot run it.
 
 ```
 browser -> site (/api/judge) -> Cloudflare Tunnel -> VM 127.0.0.1:2358 -> Judge0
@@ -37,10 +37,28 @@ Check it, on the VM. It must end with ALL PASS:
 JUDGE0_AUTH_TOKEN=<AUTHN_TOKEN> python3 check.py
 ```
 
+## Or on a Linux PC
+
+`vm.sh` builds and runs the same VM with QEMU, as an ordinary user. It needs an x86
+CPU with KVM, 3 GB of free RAM and about 25 GB of disk.
+
+```sh
+sudo apt install qemu-system-x86 qemu-utils bubblewrap
+./vm.sh build     # once, downloads about 5 GB
+./vm.sh start
+JUDGE0_AUTH_TOKEN="$(./vm.sh token)" python3 check.py    # must end with ALL PASS
+```
+
+It adds three layers: the running VM cannot open connections to the PC, the home
+network or the internet; the qemu process has no network, no capabilities and cannot
+see your files; and every start begins from a fresh copy of the disk. After a
+suspected break-in, `./vm.sh stop` and `./vm.sh start` are enough. The PC must stay
+on and awake while people use the site.
+
 ## Connect it to the domain (free Cloudflare plan, domain's DNS at Cloudflare)
 
 ```sh
-cloudflared tunnel login        # on the VM
+cloudflared tunnel login        # on the machine that runs Judge0
 cloudflared tunnel create cappuccino-judge
 cloudflared tunnel route dns cappuccino-judge judge.YOUR-DOMAIN
 ```
