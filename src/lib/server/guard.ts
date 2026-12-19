@@ -16,12 +16,12 @@ export function tooMany(seconds: number): Response {
  * Same-site, signed-in callers only. Fails closed: with no Supabase configured
  * there is no way to know who is calling, so the route stays off.
  */
-export async function requireUser(request: Request): Promise<User | Response> {
+export async function requireUser(request: Request, perAddress = 300, family = "ip"): Promise<User | Response> {
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin") return jsonError(403, "forbidden", "Cross-site requests are not allowed.");
 
   // Generous on purpose: a whole lab can share one address.
-  const wait = rateLimit(`ip:${ipKey(clientIp(request.headers))}`, 300, 60_000);
+  const wait = rateLimit(`${family}:${ipKey(clientIp(request.headers))}`, perAddress, 60_000);
   if (wait) return tooMany(wait);
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();

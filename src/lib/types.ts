@@ -72,7 +72,13 @@ export interface JudgeResult {
   submissionId?: string;
   /** Set by the server on a first verified Accepted: the level it moved. */
   award?: { before: number; after: number; gained: number };
+  /** Accepted, but the points wait for an answer or were not given. Set by the server. */
+  proof?: SolveProof;
 }
+
+export type SolveProof =
+  | { status: "question"; id: string; inputs: string[]; seconds: number }
+  | { status: "unverified"; reason: "none" | "jump" | "mismatch" | "questions" };
 
 export interface Diagnosis {
   kind: MistakeKind;

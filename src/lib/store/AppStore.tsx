@@ -39,6 +39,8 @@ interface AppStoreValue extends PersistedState {
   setLevel: (level: number) => void;
   /** Returns the level award when this is the first Accepted on the problem. */
   addSubmission: (s: Submission) => LevelAward | null;
+  /** The level the server gave after the question on an Accepted. */
+  applyAward: (award: LevelAward) => void;
   lockProblem: (problem: Problem, reason: string) => void;
   lockedIds: Set<string>;
   addBrewed: (p: Problem) => void;
@@ -153,7 +155,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     const firstSolve =
       accepted && !before.submissions.some((s) => s.problemId === sub.problemId && s.result.verdict === "accepted");
     let award: LevelAward | null = null;
-    if (firstSolve && before.user?.level != null) {
+    // Points can come with a later Accepted, when the first one was not proven.
+    if ((firstSolve || sub.result.award) && before.user?.level != null) {
       // The server's award wins when it judged and stored the run.
       award =
         sub.result.award ??
@@ -205,6 +208,15 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     setState(EMPTY);
   }, []);
 
+  const answering = state.user?.id;
+  const applyAward = useCallback(
+    (award: LevelAward) => {
+      // The answer can arrive after another student signed in here.
+      setState((s) => (s.user && s.user.id === answering ? { ...s, user: { ...s.user, level: award.after } } : s));
+    },
+    [answering],
+  );
+
   const value = useMemo<AppStoreValue>(() => {
     const solvedIds = new Set(state.submissions.filter((s) => s.result.verdict === "accepted").map((s) => s.problemId));
     const triedIds = new Set(state.submissions.map((s) => s.problemId));
@@ -224,6 +236,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       setUser,
       setLevel,
       addSubmission,
+      applyAward,
       lockProblem,
       lockedIds: new Set(state.locks.map((l) => l.problemId)),
       addBrewed,
@@ -235,7 +248,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       skills,
       findProblem: (id: string) => all.find((p) => p.id === id),
     };
-  }, [state, ready, today, minute, setUser, setLevel, addSubmission, lockProblem, addBrewed, signOut]);
+  }, [state, ready, today, minute, setUser, setLevel, addSubmission, applyAward, lockProblem, addBrewed, signOut]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
