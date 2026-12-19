@@ -8,8 +8,10 @@ import { judge0Endpoint } from "@/lib/server/judge0-endpoint";
 import { clientIp, envLimit, ipKey, rateLimit, readJson } from "@/lib/server/limits";
 import { PublicError, eventStream, jsonError } from "@/lib/server/sse";
 import type { JudgeRequestBody, JudgeStreamEvent } from "@/lib/services/protocol";
+import { awardSolve, proveSolve, rateResult } from "@/lib/server/solve-session";
+import type { Trace } from "@/lib/server/journal";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { JudgeResult, Language, Verdict } from "@/lib/types";
+import type { JudgeResult, Language, SolveProof, Verdict } from "@/lib/types";
 
 /**
  * POST /api/judge - runs a submission on Judge0 and streams progress back.
@@ -204,25 +206,6 @@ async function isLocked(userId: string, problemId: string): Promise<boolean> {
   return Boolean(data);
 }
 
-/** First verified Accepted moves the level; any later one returns gained 0. */
-async function awardSolve(userId: string, problem: JudgeProblem): Promise<JudgeResult["award"]> {
-  const db = createAdminClient();
-  if (!db) return undefined;
-  const { data, error } = await db.rpc("award_solve", {
-    p_user: userId,
-    p_problem: problem.id,
-    p_rating: problem.rating,
-    p_barista: problem.source === "barista",
-  });
-  if (error) {
-    console.error("[judge] award", error.message);
-    return undefined;
-  }
-  const row = Array.isArray(data) ? data[0] : data;
-  if (!row) return undefined;
-  return { before: row.level_before, after: row.level_after, gained: row.gained };
-}
-
 /** Callers with a run in progress: one at a time each. */
 const active = new Set<string>();
 
@@ -293,6 +276,8 @@ export async function POST(request: Request) {
       let timeMs = 0;
       let memoryKb = 0;
       let skipped = 0;
+      /** What the program printed, for the question after Accepted. */
+      const printed: Trace[] = [];
 
       // Tests run a few at a time in parallel: a 40-test problem takes seconds,
       // not a minute. The verdict is still the first failing test in order.
@@ -352,6 +337,7 @@ export async function POST(request: Request) {
             failedTest = index + 1;
             break judging;
           }
+          printed.push({ input: tests[index].input, output: run.stdout ?? "" });
           passed += 1;
         }
       }
@@ -372,31 +358,38 @@ export async function POST(request: Request) {
         ...(compileOutput ? { compileOutput } : {}),
       };
 
-      if (userId && record === true && mode === "full") {
-        result.submissionId = await saveSubmission(userId, problem, language, code, result, hidden);
-        if (verdict === "accepted") {
-          // A bundled problem's samples are its full set. A Barista problem without
-          // hidden tests brought its own answers, so it proves nothing.
-          const proven = hidden || (problem.source !== "barista" && Boolean(getProblem(problem.id)));
-          result.award = proven ? await awardSolve(userId, problem) : { before: 0, after: 0, gained: 0 };
+      const recorded = record === true;
+      // A bundled problem's samples are its full set. A Barista problem without
+      // hidden tests brought its own answers, so it proves nothing.
+      const proven = hidden || (problem.source !== "barista" && Boolean(getProblem(problem.id)));
+      /** False while an Accepted still has to be shown to be the student's own work. */
+      let settled = verdict !== "accepted";
+
+      if (userId && mode === "full") {
+        if (recorded) result.submissionId = await saveSubmission(userId, problem, language, code, result, hidden);
+        if (verdict === "accepted" && !proven && recorded) result.award = { before: 0, after: 0, gained: 0 };
+        if (verdict === "accepted" && proven) {
+          // The placement test asks no question: it has a level to find, not points to give.
+          const proof = await proveSolve(userId, problem, language, code, hidden, recorded ? printed : null).catch((error: Error): SolveProof => {
+            // The verdict stands; without proof there are no points.
+            console.error("[judge] solve not proven", error.message);
+            return { status: "unverified", reason: "none" };
+          });
+          settled = proof === null;
+          if (recorded) {
+            if (proof) result.proof = proof;
+            result.award = settled ? await awardSolve(userId, problem) : { before: 0, after: 0, gained: 0 };
+          } else if (settled) {
+            // The placement test does not record its runs: this row is its only proof.
+            const { error } = (await createAdminClient()
+              ?.from("placement_solves")
+              .upsert({ user_id: userId, problem_id: problem.id, rating: problem.rating })) ?? { error: null };
+            if (error) console.error("[judge] placement solve not stored", error.message);
+          }
         }
       }
-      // The placement test does not record its runs: this row is its only proof.
-      if (userId && record !== true && mode === "full" && verdict === "accepted" && (hidden || getProblem(problem.id))) {
-        const { error } = (await createAdminClient()
-          ?.from("placement_solves")
-          .upsert({ user_id: userId, problem_id: problem.id, rating: problem.rating })) ?? { error: null };
-        if (error) console.error("[judge] placement solve not stored", error.message);
-      }
       // Runs that are not recorded count too, or a rating could be protected by probing first.
-      if (userId && hidden && verdict !== "compilation_error") {
-        const { error } = (await createAdminClient()?.rpc("apply_result", {
-          p_user: userId,
-          p_problem: problem.id,
-          p_accepted: verdict === "accepted",
-        })) ?? { error: null };
-        if (error) console.error("[judge] rating not updated", error.message);
-      }
+      if (userId && hidden && settled && verdict !== "compilation_error") await rateResult(userId, problem.id, verdict === "accepted");
       send({ type: "result", result } satisfies JudgeStreamEvent);
     } finally {
       active.delete(caller);

@@ -336,6 +336,23 @@ const en = {
     ],
     cta: "Train at your level",
   },
+  proof: {
+    rule: "Type your solution here: the server follows your typing. After Accepted, a short question about your code gives you the points.",
+    title: "One question about your code",
+    lead: "Accepted! To get the points, say what your code prints for each input. Work it out from your code. You have one try.",
+    prints: "Your code prints",
+    send: "Send answers",
+    timeLeft: "Time left",
+    wrong: "Accepted, but not every answer was right, so no points yet. Submit again for a new question ({n} left).",
+    lost: "Your answer did not reach the server. Submit again for a new question.",
+    wait: "Still saving what you typed. Submit again in {n} seconds.",
+    reasons: {
+      none: "Accepted without points: your typing did not reach the server. Reload the page, reset the code and type it again.",
+      jump: "Accepted without points: a large part of this code was not typed here. Reset the code and write it yourself to get them.",
+      mismatch: "Accepted without points: this code differs from what you typed here. Reset the code and type it again.",
+      questions: "Accepted without points: the three questions for this problem are used up.",
+    },
+  },
   guard: {
     title: "Proctored problem",
     lead: "Solve it in one sitting. Any of these closes the problem and counts as a wrong attempt:",
