@@ -555,6 +555,44 @@ $$;
 revoke all on function public.set_placement_level(integer) from public, anon;
 grant execute on function public.set_placement_level(integer) to authenticated;
 
+-- ---------------------------------------------------------------------------
+-- A new account gets the details its owner typed
+-- ---------------------------------------------------------------------------
+-- Anybody can register an address they do not own, and their name, username and
+-- Codeforces handle land in the profile before the address is confirmed. The site calls
+-- this when the owner confirms it. Only in the first ten minutes after that, only for the
+-- caller's own profile, and only before the placement test: usernames never change later.
+create or replace function public.claim_profile(p_username text, p_name text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_username text := lower(trim(coalesce(p_username, '')));
+  v_spare text := 'user_' || substr(replace(auth.uid()::text, '-', ''), 1, 8);
+begin
+  -- Nested: session_is_open() may not be installed.
+  if exists (select 1 from pg_catalog.pg_policies where schemaname = 'public' and tablename = 'profiles' and policyname = 'open session only') then
+    if not public.session_is_open() then
+      raise exception 'session is closed' using errcode = '42501';
+    end if;
+  end if;
+  if not exists (select 1 from auth.users u where u.id = auth.uid() and u.email_confirmed_at > now() - interval '10 minutes') then
+    raise exception 'not a new account' using errcode = '42501';
+  end if;
+  if v_username !~ '^[a-z][a-z0-9_]{2,19}$' then
+    v_username := v_spare;
+  end if;
+  begin
+    update public.profiles set username = v_username, name = left(trim(coalesce(p_name, '')), 80), cf_handle = null, cf_rating = null
+     where id = auth.uid() and placed_at is null;
+  exception when unique_violation then
+    -- Somebody took the name since the form was sent: never keep the stranger's.
+    update public.profiles set username = v_spare, name = left(trim(coalesce(p_name, '')), 80), cf_handle = null, cf_rating = null
+     where id = auth.uid() and placed_at is null;
+  end;
+end
+$$;
+revoke all on function public.claim_profile(text, text) from public, anon;
+grant execute on function public.claim_profile(text, text) to authenticated;
+
 -- Called by /api/judge (service role) after a verified Accepted. Returns the
 -- level before and after; gained = 0 when the problem was already solved.
 create or replace function public.award_solve(p_user uuid, p_problem text, p_rating integer, p_barista boolean)

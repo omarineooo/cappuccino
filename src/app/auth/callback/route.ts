@@ -4,7 +4,7 @@ import { createServerClient } from "@supabase/ssr";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { clientIp } from "@/lib/server/limits";
 import { isVerifierCookie, safeNext } from "@/lib/server/safe-next";
-import { justConfirmed, passwordIsOurs, SIGNUP_COOKIE } from "@/lib/signup-key";
+import { detailsToClaim, justConfirmed, passwordIsOurs, SIGNUP_COOKIE, SIGNUP_FORM_COOKIE } from "@/lib/signup-key";
 import { deviceLabel } from "@/lib/supabase/device";
 import { authAttempt } from "@/lib/server/auth-attempts";
 
@@ -70,6 +70,13 @@ export async function GET(request: NextRequest) {
   // The link just confirmed this address, but somebody else registered it first: drop
   // their password. The student signs in with an emailed code from then on.
   const { user } = data;
+  // Their name and username go too, while this session is still open.
+  const typed = detailsToClaim(user, request.cookies.get(SIGNUP_COOKIE)?.value, request.cookies.get(SIGNUP_FORM_COOKIE)?.value);
+  if (typed) {
+    const { error: unsaved } = await supabase.rpc("claim_profile", { p_username: typed.username, p_name: typed.name });
+    if (unsaved) console.warn("[auth] sign-up details not saved", unsaved.code);
+  }
+  response.cookies.delete(SIGNUP_FORM_COOKIE);
   if (justConfirmed(user.email_confirmed_at) && user.app_metadata?.provider === "email" && !passwordIsOurs(user.user_metadata, request.cookies.get(SIGNUP_COOKIE)?.value)) {
     const password = `${randomUUID()}Aa1!`;
     const { error: kept } = await supabase.auth.updateUser({ password });
