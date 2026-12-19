@@ -63,7 +63,7 @@ function refusal(status: number, body: string, endpoint: JudgeEndpoint): JudgeRe
   const error = new PublicError(
     status === 429 || status === 503
       ? "The judge is busy right now. Wait a few seconds and submit again."
-      : `The judge is not available right now (HTTP ${status}). Your code did not cause this.`,
+      : "The judge is not available right now. Your code did not cause this.",
   ) as JudgeRefusal;
   error.status = status;
   return error;

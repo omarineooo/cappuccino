@@ -26,7 +26,7 @@ export async function requireUser(request: Request): Promise<User | Response> {
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-  if (!url || !key) return jsonError(503, "not_configured", "Accounts are not configured on the server.");
+  if (!url || !key) return jsonError(503, "unavailable", "This service is not available right now.");
 
   const cookies = parseCookieHeader(request.headers.get("cookie") ?? "").map(({ name, value }) => ({ name, value: value ?? "" }));
   const attempt = hasSessionCookie(cookies) ? authAttempt(request.headers, "api") : null;

@@ -28,11 +28,11 @@ export async function POST(request: Request) {
   const handle = String((read.value as { handle?: unknown } | null)?.handle ?? "").trim();
 
   const admin = createAdminClient();
-  if (!admin) return jsonError(503, "not_configured", "Accounts are not fully configured on the server.");
+  if (!admin) return jsonError(503, "unavailable", "This service is not available right now.");
 
   if (!handle) {
     const { error } = await admin.from("profiles").update({ cf_handle: null, cf_rating: null }).eq("id", user.id);
-    return error ? jsonError(503, "not_configured", "Could not save.") : Response.json({ ok: true, handle: null, rating: null });
+    return error ? jsonError(503, "unavailable", "Could not save.") : Response.json({ ok: true, handle: null, rating: null });
   }
   if (!HANDLE_RE.test(handle)) return jsonError(400, "bad_request", "That is not a Codeforces handle.");
 
@@ -46,6 +46,6 @@ export async function POST(request: Request) {
     .from("profiles")
     .update({ cf_handle: found.handle ?? handle, cf_rating: typeof found.rating === "number" ? found.rating : null })
     .eq("id", user.id);
-  if (error) return jsonError(503, "not_configured", "Could not save.");
+  if (error) return jsonError(503, "unavailable", "Could not save.");
   return Response.json({ ok: true, handle: found.handle ?? handle, rating: found.rating ?? null });
 }

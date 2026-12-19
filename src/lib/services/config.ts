@@ -13,7 +13,8 @@ const on = (value: string | undefined) => value === "1" || value === "true";
 
 export const backendConfig = {
   supabase: Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim()),
-  judge0: on(process.env.NEXT_PUBLIC_JUDGE0_ENABLED),
+  // Named after the job, not the product: these names end up in the browser's files.
+  judge: on(process.env.NEXT_PUBLIC_JUDGE0_ENABLED),
   ai: on(process.env.NEXT_PUBLIC_AI_ENABLED),
   codeforces: on(process.env.NEXT_PUBLIC_CODEFORCES_ENABLED),
 } as const;

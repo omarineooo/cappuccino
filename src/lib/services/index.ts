@@ -30,7 +30,7 @@ export const services: {
   auth: isSupabaseConfigured ? supabaseAuth : mockAuth,
   profile: isSupabaseConfigured ? supabaseProfile : mockProfile,
   problems: isSupabaseConfigured ? supabaseProblems : mockProblems,
-  judge: backendConfig.judge0 ? judge0Judge : mockJudge,
+  judge: backendConfig.judge ? judge0Judge : mockJudge,
   codeforces: liveCodeforces,
   ai: backendConfig.ai ? liveAi : mockAi,
 };

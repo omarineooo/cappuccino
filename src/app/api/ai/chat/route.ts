@@ -33,7 +33,7 @@ const accountsConfigured = () =>
 
 export async function POST(request: Request) {
   if (!aiConfigured()) {
-    return jsonError(503, "not_configured", "Barista's model is not connected yet. Add an AI key on the server to switch it on.");
+    return jsonError(503, "unavailable", "This service is not available right now.");
   }
 
   // A signed-in user or, with no accounts set up, one address.
