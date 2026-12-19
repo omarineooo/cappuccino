@@ -388,6 +388,9 @@ declare
   v_bytes bigint;
   v_recent bigint;
 begin
+  -- Triggers run before the "own rows" policy. Somebody else's row is refused there:
+  -- do not count (or lock) that account first, the error would tell how active it is.
+  if auth.uid() is not null and new.user_id is distinct from auth.uid() then return new; end if;
   -- One insert at a time per user, so parallel requests cannot slip past the count.
   perform pg_advisory_xact_lock(hashtextextended('submissions:' || new.user_id::text, 0));
   select count(*), coalesce(sum(octet_length(code)), 0),
@@ -409,6 +412,9 @@ create trigger submissions_limit before insert on public.submissions
 create or replace function public.limit_login_events()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  -- Triggers run before the "own rows" policy. Somebody else's row is refused there:
+  -- do not count (or lock) that account first, the error would tell how active it is.
+  if auth.uid() is not null and new.user_id is distinct from auth.uid() then return new; end if;
   perform pg_advisory_xact_lock(hashtextextended('login_events:' || new.user_id::text, 0));
   if (select count(*) from public.login_events
       where user_id = new.user_id and occurred_at > now() - interval '1 hour') >= 30 then
@@ -823,6 +829,9 @@ grant execute on function public.apply_result(uuid, text, boolean) to service_ro
 create or replace function public.limit_problem_locks()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  -- Triggers run before the "own rows" policy. Somebody else's row is refused there:
+  -- do not count (or lock) that account first, the error would tell how active it is.
+  if auth.uid() is not null and new.user_id is distinct from auth.uid() then return new; end if;
   perform pg_advisory_xact_lock(hashtextextended('problem_locks:' || new.user_id::text, 0));
   if (select count(*) from public.problem_locks where user_id = new.user_id) >= 3000 then
     raise exception 'too many locks' using errcode = '54000';
