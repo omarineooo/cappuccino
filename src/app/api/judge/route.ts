@@ -3,6 +3,7 @@ import { getProblem } from "@/lib/data/problems";
 import { bundledTests, type BundledTest } from "@/lib/server/bundled-tests";
 import { requireUser, tooMany } from "@/lib/server/guard";
 import { DEFAULT_LANGUAGE_IDS, outputMatches, runCode } from "@/lib/server/judge0";
+import { cleanCompileOutput } from "@/lib/server/compile-output";
 import { judge0Endpoint } from "@/lib/server/judge0-endpoint";
 import { clientIp, envLimit, ipKey, rateLimit, readJson } from "@/lib/server/limits";
 import { PublicError, eventStream, jsonError } from "@/lib/server/sse";
@@ -229,7 +230,7 @@ const accountsConfigured = () =>
   Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim());
 
 export async function POST(request: Request) {
-  if (!judge0Endpoint()) return jsonError(503, "not_configured", "Judge0 is not configured on the server.");
+  if (!judge0Endpoint()) return jsonError(503, "unavailable", "This service is not available right now.");
 
   // Who is calling. With accounts: a signed-in user. Without (offline demo): the
   // address, held to a small budget, and nothing is ever stored.
@@ -338,7 +339,7 @@ export async function POST(request: Request) {
           if (outcome === "compilation_error") {
             verdict = "compilation_error";
             failedTest = 1;
-            compileOutput = (run.compile_output || run.message || "Compilation failed.").slice(0, 4000);
+            compileOutput = cleanCompileOutput(run.compile_output || run.message || "");
             break judging;
           }
           if (outcome === "accepted" && !(tests[index].check?.(run.stdout ?? "") ?? outputMatches(run.stdout, tests[index].output))) {
