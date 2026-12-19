@@ -13,6 +13,7 @@ export type AuthErrorCode =
   | "code_expired"
   | "rate_limited"
   | "weak_password"
+  | "captcha"
   | "not_configured"
   | "network"
   | "unknown";

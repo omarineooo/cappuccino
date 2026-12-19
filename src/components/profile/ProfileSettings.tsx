@@ -72,11 +72,13 @@ export function ProfileSettings({ profile, onChange }: { profile: UserProfile; o
             ? d.settings.errShort
             : code === "rate_limited"
               ? d.auth.errRateLimited
-              : code === "network"
-                ? d.auth.errNetwork
-                : code === "not_configured"
-                  ? d.settings.demo
-                  : d.auth.errUnknown,
+              : code === "captcha"
+                ? d.auth.errCaptcha
+                : code === "network"
+                  ? d.auth.errNetwork
+                  : code === "not_configured"
+                    ? d.settings.demo
+                    : d.auth.errUnknown,
       );
     } finally {
       setPwBusy(false);
