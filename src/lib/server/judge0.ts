@@ -106,15 +106,32 @@ async function waitFor(endpoint: JudgeEndpoint, token: string, deadline: number)
   throw new PublicError("Judging took too long. Try again.");
 }
 
+/**
+ * Strips trailing spaces and tabs from one line, in linear time. A regex such as
+ * /[ \t]+$/ backtracks quadratically when a line holds a long run of spaces that
+ * does not reach the line end (e.g. "   \f"), so a submission printing one huge
+ * padded line could freeze the whole (single-process) server. This never does.
+ */
+function trimLineEnd(line: string): string {
+  let end = line.length;
+  while (end > 0) {
+    const code = line.charCodeAt(end - 1);
+    if (code !== 32 && code !== 9) break; // space, tab
+    end -= 1;
+  }
+  return end === line.length ? line : line.slice(0, end);
+}
+
 export function outputMatches(actual: string | null | undefined, expected: string) {
   if (!expected.trim()) return false;
+  // Per-line trailing-space trim, then .trim() for the ends (it also drops the
+  // leading/trailing blank lines the old /\n+$/ removed, with no backtracking).
   const normalize = (text: string) =>
     text
       .replace(/\r\n/g, "\n")
       .split("\n")
-      .map((line) => line.replace(/[ \t]+$/, ""))
+      .map(trimLineEnd)
       .join("\n")
-      .replace(/\n+$/, "")
       .trim();
   return normalize(actual ?? "") === normalize(expected);
 }
