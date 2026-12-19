@@ -224,6 +224,9 @@ begin
 exception
   when unique_violation then
     raise exception 'username already taken' using errcode = '23505';
+  when check_violation then
+    -- The original error prints the table, the constraint and the whole row.
+    raise exception 'username is not valid' using errcode = '23514';
 end
 $$;
 
@@ -303,7 +306,7 @@ alter table public.problems enable row level security;
 -- The archive is public content: anyone may read it, only the server writes it.
 drop policy if exists "problems: read all" on public.problems;
 create policy "problems: read all" on public.problems
-  for select to anon, authenticated
+  for select to authenticated
   using (true);
 
 -- Grants for this table are in section 8.
@@ -349,7 +352,11 @@ alter table public.submissions add column if not exists verified boolean not nul
 revoke all on public.profiles, public.login_events, public.submissions,
               public.problems, public.problem_tests from anon, authenticated;
 
-grant select on public.problems to anon, authenticated;
+-- The archive is behind sign-in, so a visitor without an account reads no table at all.
+-- owner, owned_at and updated_at stay on the server.
+grant select (id, source, title, rating, tags, time_limit_sec, memory_limit_mb, statement, input_format,
+              output_format, samples, note, steps, origin, created_at)
+  on public.problems to authenticated;
 grant select on public.profiles, public.login_events, public.submissions to authenticated;
 
 -- email is written by the sign-up trigger only.
@@ -592,7 +599,7 @@ create index if not exists problems_owner_idx on public.problems (owner) where s
 
 drop policy if exists "problems: read all" on public.problems;
 create policy "problems: read all" on public.problems
-  for select to anon, authenticated
+  for select to authenticated
   using (source <> 'barista' or owner = (select auth.uid()));
 
 -- Hints and reference solutions. Never readable from a browser.
@@ -782,3 +789,18 @@ drop trigger if exists problem_locks_limit on public.problem_locks;
 create trigger problem_locks_limit before insert on public.problem_locks
   for each row execute function public.limit_problem_locks();
 revoke all on function public.limit_problem_locks() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 11. Do not publish a description of the API
+--    By default the address /rest/v1/ lists every table, column and function the
+--    caller may use. The app never reads it.
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  alter role authenticator set pgrst.openapi_mode = 'disabled';
+exception
+  when insufficient_privilege or undefined_object then
+    raise notice 'The API description could not be switched off: %', sqlerrm;
+end
+$$;
+notify pgrst, 'reload config';
