@@ -197,7 +197,7 @@ export function IcpcView() {
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, delay: 0.6 + i * 0.08, ease }}
               >
-                <p className="display text-4xl sm:text-5xl" dir="ltr">
+                <p className="display text-4xl sm:text-5xl rtl:text-end" dir="ltr">
                   {f.value}
                 </p>
                 <p className="mt-1 text-sm text-crema/60">{f.label}</p>

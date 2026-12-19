@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { SendHorizontal, X } from "lucide-react";
-import type { ChatMessage, JudgeResult, Problem } from "@/lib/types";
+import type { ChatMessage, JudgeResult, Language, Problem } from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { services } from "@/lib/services";
 import { LogoMark } from "@/components/brand/Logo";
@@ -18,6 +18,7 @@ export function ChatPanel({
   onClose,
   problem,
   code,
+  language,
   result,
   seed,
 }: {
@@ -25,6 +26,7 @@ export function ChatPanel({
   onClose: () => void;
   problem?: Problem;
   code?: string;
+  language?: Language;
   result?: JudgeResult;
   /** A question to send as soon as the panel opens (e.g. "Why is it wrong?") */
   seed?: { id: number; text: string } | null;
@@ -48,14 +50,18 @@ export function ChatPanel({
       setInput("");
       setStreaming(true);
       try {
-        for await (const chunk of services.ai.chat({ problem, code, result, locale }, history)) {
+        for await (const chunk of services.ai.chat({ problem, code, language, result, locale }, history)) {
           setMessages((ms) => ms.map((m) => (m.id === reply.id ? { ...m, content: m.content + chunk } : m)));
         }
+      } catch (reason) {
+        // Over the limit or busy: show the reason instead of an empty bubble.
+        const why = reason instanceof Error ? reason.message : String(reason);
+        setMessages((ms) => ms.map((m) => (m.id === reply.id ? { ...m, content: m.content ? `${m.content}\n\n${why}` : why } : m)));
       } finally {
         setStreaming(false);
       }
     },
-    [messages, streaming, problem, code, result, locale],
+    [messages, streaming, problem, code, language, result, locale],
   );
 
   useEffect(() => {

@@ -95,6 +95,9 @@ export const mockProfile: ProfileService = {
     return null;
   },
   async lockProblem() {},
+  async loadBrewed() {
+    return [];
+  },
   async loadLocks() {
     return [];
   },

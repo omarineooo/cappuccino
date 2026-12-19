@@ -8,6 +8,7 @@ import type {
   TopicId,
   UserProfile,
 } from "@/lib/types";
+import type { PracticePlan } from "./protocol";
 
 /**
  * Service contracts. The UI only talks to these interfaces.
@@ -95,6 +96,8 @@ export interface ProfileService {
   lockProblem(problemId: string, reason: string): Promise<void>;
   /** Problem ids closed for this account (empty without a backend). */
   loadLocks(): Promise<string[]>;
+  /** Barista problems of this account, newest first (empty without a backend). */
+  loadBrewed(): Promise<Problem[]>;
 }
 
 export interface ProblemQuery {
@@ -164,7 +167,11 @@ export interface AiService {
   generateProblem(req: GenerateRequest, onStage?: (stage: number) => void): Promise<Problem>;
   /** Streams an answer token by token. */
   chat(
-    context: { problem?: Problem; code?: string; result?: JudgeResult; locale: "en" | "ar" },
+    context: { problem?: Problem; code?: string; language?: Language; result?: JudgeResult; locale: "en" | "ar" },
     history: ChatMessage[],
   ): AsyncGenerator<string>;
+  /** Opens the next graded hint (1 to 3). Hints are counted and lower the rating reward. */
+  hint(problem: Problem, level: 1 | 2 | 3): Promise<string>;
+  /** Topic ratings and what to practise next. Null when there is no backend. */
+  plan(): Promise<PracticePlan | null>;
 }

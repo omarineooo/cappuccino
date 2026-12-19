@@ -1,8 +1,10 @@
 "use client";
 
 import { getSupabase } from "@/lib/supabase/client";
-import type { Problem, SampleTest, TopicId } from "@/lib/types";
 import type { ProblemQuery, ProblemService } from "../contracts";
+import { mapProblemRow, type ProblemRow } from "./problem-row";
+
+export { mapProblemRow };
 
 /**
  * The archive in Supabase, written by scripts/import-problems.mjs.
@@ -13,95 +15,12 @@ import type { ProblemQuery, ProblemService } from "../contracts";
  * ones (statement, steps) to get(id), so 1,500 rows never travel as documents.
  */
 
-interface ProblemRow {
-  id: string;
-  source: string | null;
-  title: string | null;
-  rating: number | null;
-  tags: string[] | null;
-  time_limit_sec: number | null;
-  memory_limit_mb: number | null;
-  statement: string | null;
-  input_format: string | null;
-  output_format: string | null;
-  samples: unknown;
-  note: string | null;
-  steps: unknown;
-  origin: unknown;
-  created_at: string | null;
-}
-
-const TOPIC_IDS: TopicId[] = [
-  "implementation",
-  "math",
-  "greedy",
-  "strings",
-  "sorting",
-  "binary-search",
-  "two-pointers",
-  "dp",
-  "graphs",
-  "number-theory",
-  "constructive",
-  "data-structures",
-];
-
-const TOPIC_SET = new Set<string>(TOPIC_IDS);
-
 /** Everything the list page needs; statement and steps stay out of it. */
 const LIST_COLUMNS =
   "id, source, title, rating, tags, time_limit_sec, memory_limit_mb, input_format, output_format, samples, note, origin, created_at";
 const FULL_COLUMNS = `id, source, title, rating, tags, time_limit_sec, memory_limit_mb, statement, input_format, output_format, samples, note, steps, origin, created_at`;
 
 const DEFAULT_LIMIT = 60;
-
-function mapSamples(value: unknown): SampleTest[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((s): s is { input?: unknown; output?: unknown } => !!s && typeof s === "object")
-    .map((s) => ({
-      input: typeof s.input === "string" ? s.input : "",
-      output: typeof s.output === "string" ? s.output : "",
-    }));
-}
-
-function mapSteps(value: unknown) {
-  const steps = (value ?? {}) as { hint?: unknown; idea?: unknown; approach?: unknown };
-  return {
-    hint: typeof steps.hint === "string" ? steps.hint : "",
-    idea: typeof steps.idea === "string" ? steps.idea : "",
-    approach: typeof steps.approach === "string" ? steps.approach : "",
-  };
-}
-
-function mapOrigin(value: unknown): Problem["origin"] {
-  if (!value || typeof value !== "object") return undefined;
-  const origin = value as { contestId?: unknown; index?: unknown };
-  if (typeof origin.contestId !== "number" || typeof origin.index !== "string") return undefined;
-  return { contestId: origin.contestId, index: origin.index };
-}
-
-/** Row -> the app's Problem type. One place, used by both list and get. */
-export function mapProblemRow(row: ProblemRow): Problem {
-  return {
-    id: row.id,
-    source: row.source === "barista" ? "barista" : "codeforces",
-    title: row.title ?? "",
-    // An unrated problem sorts to the bottom of the archive rather than breaking the UI.
-    rating: row.rating ?? 0,
-    tags: (row.tags ?? []).filter((tag): tag is TopicId => TOPIC_SET.has(tag)),
-    timeLimitSec: row.time_limit_sec ?? 1,
-    memoryLimitMb: row.memory_limit_mb ?? 256,
-    statement: row.statement ?? "",
-    inputFormat: row.input_format ?? "",
-    outputFormat: row.output_format ?? "",
-    samples: mapSamples(row.samples),
-    note: row.note ?? undefined,
-    steps: mapSteps(row.steps),
-    origin: mapOrigin(row.origin),
-    createdAt: row.created_at ?? undefined,
-  };
-}
 
 /** `%` and `_` are wildcards in LIKE: a search for them must stay literal. */
 function escapeLike(value: string) {
@@ -123,6 +42,7 @@ export const supabaseProblems: ProblemService = {
     let request = sb
       .from("problems")
       .select(LIST_COLUMNS)
+      .neq("source", "barista") // those live on the Barista page
       .order("rating", { ascending: true })
       .order("id", { ascending: true })
       .range(offset, offset + limit - 1);
@@ -148,7 +68,7 @@ export const supabaseProblems: ProblemService = {
   async count(query: ProblemQuery = {}) {
     const sb = requireClient();
 
-    let request = sb.from("problems").select("id", { count: "exact", head: true });
+    let request = sb.from("problems").select("id", { count: "exact", head: true }).neq("source", "barista");
     if (typeof query.minRating === "number") request = request.gte("rating", query.minRating);
     if (typeof query.maxRating === "number") request = request.lte("rating", query.maxRating);
     if (query.topics?.length) request = request.overlaps("tags", query.topics);
