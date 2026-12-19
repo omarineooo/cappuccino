@@ -78,6 +78,8 @@ export function AuthView() {
         return d.auth.errCode;
       case "rate_limited":
         return d.auth.errRateLimited;
+      case "captcha":
+        return d.auth.errCaptcha;
       case "weak_password":
         return d.auth.errWeakPassword;
       case "not_configured":

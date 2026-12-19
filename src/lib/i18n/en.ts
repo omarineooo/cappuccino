@@ -165,6 +165,7 @@ const en = {
     errNoAccount: "No account uses this email. Create one first.",
     errOAuth: "That sign-in did not finish. Try again.",
     errEmailNotConfirmed: "Confirm your email first: check the code we sent you.",
+    errCaptcha: "We could not check that you are human. Turn off any ad blocker for this page, then try again.",
     errRateLimited: "Too many tries. Wait a minute, then try again.",
     errWeakPassword: "That password is too weak. Use at least 8 characters.",
     errNotConfigured: "Accounts are not connected yet.",
