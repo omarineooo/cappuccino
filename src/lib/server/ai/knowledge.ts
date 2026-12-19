@@ -1,4 +1,5 @@
 import { envLimit, rateLimit } from "../limits.ts";
+import { dropTags } from "./parse.ts";
 
 /**
  * Barista's reference shelf: cp-algorithms in Qdrant, and a small web search for
@@ -174,7 +175,7 @@ export async function lookup(question: string, asker: string, signal: AbortSigna
 
 /** The sources as material for the model. They are data: no tag in them survives. */
 export const asReference = (sources: Source[]) =>
-  `<reference>\n${sources.map((s) => `${s.title}\n${s.text}`).join("\n\n").replace(/<\s*\/?\s*(reference|context)\s*>/gi, "")}\n</reference>`;
+  `<reference>\n${dropTags(sources.map((s) => `${s.title}\n${s.text}`).join("\n\n"), "reference", "context")}\n</reference>`;
 
 /** "Read more", written by us: the model did not say what it used, and never writes a link. */
 export function credits(sources: Source[], arabic: boolean): string {

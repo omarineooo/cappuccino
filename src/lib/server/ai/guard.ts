@@ -1,3 +1,4 @@
+import { dropTags } from "./parse.ts";
 import { ask } from "./providers.ts";
 import { CLASSIFY } from "./skills.ts";
 
@@ -47,7 +48,7 @@ export async function classify(message: string, signal: AbortSignal): Promise<{ 
     const answer = await ask(
       [
         { role: "system", content: CLASSIFY },
-        { role: "user", content: `<message>\n${message.replace(/<\s*\/?\s*message\s*>/gi, "")}\n</message>` },
+        { role: "user", content: `<message>\n${dropTags(message, "message")}\n</message>` },
       ],
       { maxTokens: 200, temperature: 0, firstMs: 4_000, totalMs: 4_500, signal, sideJob: true },
     );
