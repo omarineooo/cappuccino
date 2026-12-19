@@ -61,6 +61,15 @@ Three settings in **Authentication**:
    with an email code" gets a number too. Until you have custom SMTP the
    templates cannot be edited: the default email then carries a link instead,
    and that works as well — it goes through `/auth/callback` and signs in.
+
+   **Settings that stop account theft** (Authentication → Sign In / Providers → Email):
+   - **Email OTP length: 8** and **expiration: 600 seconds**. Wrong guesses do not use a
+     code up, and Supabase limits guesses per address only, so somebody with many
+     addresses can try a large part of all 6-digit codes while one is valid.
+   - **Minimum password length: 8**.
+   - **Require current password** when changing it: ON. The profile page sends it. Without
+     this, a session left open on a shared computer is enough to take the account.
+   - **Secure email change: ON**, so that a new address is confirmed from the old one too.
 5. **URL Configuration → Redirect URLs**: add `http://localhost:3000/**` and
    your production address (`https://your-domain/**`). Without it, Google,
    GitHub and email links fall back to the Site URL and lose the next page.
@@ -85,7 +94,7 @@ for a session and records the sign-in.
 
 Sign up with a username, an email you can open, and a password of 8+ characters.
 The form says "Available" or "already taken" before submitting. After submitting,
-the 6-digit box appears; the code is valid for one hour.
+the code box appears; the code is valid for 10 minutes with the settings in step 3.
 
 If a sign-up fails, the dashboard shows the reason under
 **Authentication → Users** and **Logs → Auth logs**.
