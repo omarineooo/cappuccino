@@ -123,7 +123,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [ready]);
 
-  const setUser = useCallback((user: UserProfile | null) => setState((s) => ({ ...s, user })), []);
+  const setUser = useCallback((user: UserProfile | null) => {
+    const before = store.read().user;
+    if (user && before && UUID_RE.test(before.id) && before.id !== user.id) {
+      // Signed in over another account: its history, closed problems and drafts stay behind.
+      clearDrafts();
+      setState({ ...EMPTY, user });
+    } else setState((s) => ({ ...s, user }));
+  }, []);
   const setLevel = useCallback((level: number) => {
     setState((s) => (s.user ? { ...s, user: { ...s.user, level, placedAt: new Date().toISOString() } } : s));
     // The level follows the account, not this browser.
