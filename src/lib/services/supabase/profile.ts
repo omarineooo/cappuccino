@@ -1,0 +1,142 @@
+"use client";
+
+import { getSupabase } from "@/lib/supabase/client";
+import type { Submission } from "@/lib/types";
+import type { ProfileData, ProfileService } from "../contracts";
+import { mapLoginRow, mapProfileRow, mapSubmissionRow, mapUserFallback, type LoginEventRow, type ProfileRow, type SubmissionRow } from "./map";
+
+/**
+ * Reads the signed-in user's own data. Row Level Security means these queries
+ * can only ever return that user's rows, so no filtering is trusted to the client.
+ * Every method is best effort: without a session or a backend it does nothing.
+ */
+
+async function currentUserId(): Promise<string | null> {
+  const sb = getSupabase();
+  if (!sb) return null;
+  try {
+    const { data } = await sb.auth.getSession();
+    return data.session?.user.id ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export const supabaseProfile: ProfileService = {
+  async load(): Promise<ProfileData | null> {
+    const sb = getSupabase();
+    if (!sb) return null;
+
+    try {
+      const { data: sessionData } = await sb.auth.getSession();
+      const user = sessionData.session?.user;
+      if (!user) return null;
+
+      const [profileRes, submissionsRes, loginsRes] = await Promise.all([
+        sb.from("profiles").select("*").eq("id", user.id).maybeSingle(),
+        sb
+          .from("submissions")
+          .select("*")
+          .eq("user_id", user.id)
+          .order("created_at", { ascending: false })
+          .limit(100),
+        sb
+          .from("login_events")
+          .select("id, occurred_at, method, device, ip")
+          .eq("user_id", user.id)
+          .order("occurred_at", { ascending: false })
+          .limit(10),
+      ]);
+
+      const profileRow = (profileRes.data as ProfileRow | null) ?? null;
+
+      return {
+        profile: profileRow ? mapProfileRow(profileRow) : mapUserFallback(user),
+        submissions: ((submissionsRes.data ?? []) as SubmissionRow[]).map(mapSubmissionRow),
+        logins: ((loginsRes.data ?? []) as LoginEventRow[]).map(mapLoginRow),
+      };
+    } catch {
+      return null;
+    }
+  },
+
+  async saveSubmission(sub: Submission): Promise<void> {
+    const sb = getSupabase();
+    if (!sb) return;
+    const userId = await currentUserId();
+    if (!userId) return;
+
+    try {
+      await sb.from("submissions").upsert(
+        {
+          id: sub.id,
+          user_id: userId,
+          problem_id: sub.problemId,
+          problem_title: sub.problemTitle,
+          source: sub.source,
+          rating: sub.rating,
+          language: sub.language,
+          verdict: sub.result.verdict,
+          passed_tests: sub.result.passedTests,
+          total_tests: sub.result.totalTests,
+          failed_test: sub.result.failedTest ?? null,
+          time_ms: sub.result.timeMs,
+          memory_kb: sub.result.memoryKb,
+          code: sub.code,
+          created_at: sub.createdAt,
+        },
+        { onConflict: "user_id,id", ignoreDuplicates: true },
+      );
+    } catch {
+      /* the local history is still complete */
+    }
+  },
+
+  async saveLevel(level: number): Promise<void> {
+    const sb = getSupabase();
+    if (!sb) return;
+    const userId = await currentUserId();
+    if (!userId) return;
+
+    try {
+      await sb.from("profiles").update({ level, placed_at: new Date().toISOString() }).eq("id", userId);
+    } catch {
+      /* best effort */
+    }
+  },
+
+  /** Renames the account. Also mirrors the name into the auth metadata. */
+  async updateName(name: string): Promise<boolean> {
+    const sb = getSupabase();
+    if (!sb) return false;
+    const userId = await currentUserId();
+    if (!userId) return false;
+
+    try {
+      const { error } = await sb.from("profiles").update({ name }).eq("id", userId);
+      if (error) return false;
+      await sb.auth.updateUser({ data: { name } });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  /** False when nothing was written, so the page can say the link is local only. */
+  async saveCodeforces(handle: string, rating: number | null): Promise<boolean> {
+    const sb = getSupabase();
+    if (!sb) return false;
+    const userId = await currentUserId();
+    if (!userId) return false;
+
+    try {
+      const { error } = await sb
+        .from("profiles")
+        .update({ cf_handle: handle || null, cf_rating: rating })
+        .eq("id", userId);
+      return !error;
+    } catch {
+      return false;
+    }
+  },
+};

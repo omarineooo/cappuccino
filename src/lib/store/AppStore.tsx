@@ -1,11 +1,15 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo } from "react";
 import type { Problem, Submission, TopicId, UserProfile } from "@/lib/types";
 import { PROBLEMS } from "@/lib/data/problems";
 import { TOPICS } from "@/lib/data/topics";
 import { dayKey } from "@/lib/utils";
 import { createPersistentStore, useHydrated, useNowMinute } from "@/lib/persistent";
+import { services } from "@/lib/services";
+
+/** Supabase user ids are uuids; demo ids are not, which tells a real session from a local one. */
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Client-side app state, persisted in localStorage.
@@ -64,23 +68,50 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const minute = useNowMinute();
   const today = minute == null ? "" : dayKey(new Date(minute * 60_000));
 
+  // When accounts are real, adopt the session that survived the reload and drop
+  // a local user whose session is gone.
+  useEffect(() => {
+    if (!ready || !services.auth.isLive) return;
+    let alive = true;
+    services.auth
+      .currentUser()
+      .then((remote) => {
+        if (!alive) return;
+        const current = store.read();
+        if (remote) {
+          if (!current.user || current.user.id !== remote.id || current.user.level !== remote.level) {
+            setState((s) => ({ ...s, user: { ...remote, level: remote.level ?? s.user?.level ?? null } }));
+          }
+        } else if (current.user && UUID_RE.test(current.user.id)) {
+          setState(EMPTY);
+        }
+      })
+      .catch(() => {
+        /* offline: keep whatever is stored */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [ready]);
+
   const setUser = useCallback((user: UserProfile | null) => setState((s) => ({ ...s, user })), []);
-  const setLevel = useCallback(
-    (level: number) =>
-      setState((s) => (s.user ? { ...s, user: { ...s.user, level, placedAt: new Date().toISOString() } } : s)),
-    [],
-  );
-  const addSubmission = useCallback(
-    (sub: Submission) =>
-      setState((s) => {
-        const solvedDays =
-          sub.result.verdict === "accepted" && !s.solvedDays.includes(dayKey())
-            ? [...s.solvedDays, dayKey()]
-            : s.solvedDays;
-        return { ...s, submissions: [sub, ...s.submissions].slice(0, 300), solvedDays };
-      }),
-    [],
-  );
+  const setLevel = useCallback((level: number) => {
+    setState((s) => (s.user ? { ...s, user: { ...s.user, level, placedAt: new Date().toISOString() } } : s));
+    // The level follows the account, not this browser.
+    void services.profile.saveLevel(level);
+  }, []);
+  const addSubmission = useCallback((sub: Submission) => {
+    setState((s) => {
+      const solvedDays =
+        sub.result.verdict === "accepted" && !s.solvedDays.includes(dayKey())
+          ? [...s.solvedDays, dayKey()]
+          : s.solvedDays;
+      return { ...s, submissions: [sub, ...s.submissions].slice(0, 300), solvedDays };
+    });
+    // Local history stays the source for this browser; the copy in Supabase is
+    // what the profile page reads on any device.
+    void services.profile.saveSubmission(sub);
+  }, []);
   const addBrewed = useCallback((p: Problem) => setState((s) => ({ ...s, brewed: [p, ...s.brewed] })), []);
   const signOut = useCallback(() => setState(EMPTY), []);
 

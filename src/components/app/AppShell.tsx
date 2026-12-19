@@ -9,6 +9,7 @@ import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { ButtonLink } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
+import { services } from "@/lib/services";
 import { cn } from "@/lib/utils";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -73,11 +74,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <span className="sr-only">{d.nav.streak}</span>
               </span>
             )}
+            {user && (
+              <Link
+                href="/profile"
+                aria-label={d.profile.title}
+                title={d.profile.title}
+                aria-current={isActive("/profile") ? "page" : undefined}
+                className={cn(
+                  "grid size-9 shrink-0 place-items-center rounded-full bg-espresso text-sm font-bold text-crema transition-colors hover:bg-espresso-hover",
+                  isActive("/profile") && "ring-2 ring-caramel ring-offset-2 ring-offset-crema",
+                )}
+              >
+                {(user.username || user.name || user.email || "?").trim().charAt(0).toUpperCase()}
+              </Link>
+            )}
             <LocaleToggle className="hover:bg-crema-2" />
             {user ? (
               <button
                 type="button"
                 onClick={() => {
+                  void services.auth.signOut();
                   signOut();
                   router.push("/");
                 }}

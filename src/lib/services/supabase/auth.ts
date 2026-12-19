@@ -1,0 +1,253 @@
+"use client";
+
+import type { User } from "@supabase/supabase-js";
+import { getSupabase } from "@/lib/supabase/client";
+import { deviceLabel } from "@/lib/supabase/device";
+import { USERNAME_RE } from "@/lib/username";
+import type { UserProfile } from "@/lib/types";
+import type { AuthService, SignUpInput, SignUpResult } from "../contracts";
+import { AuthError } from "../errors";
+import { mapProfileRow, mapUserFallback, type ProfileRow } from "./map";
+
+/**
+ * Supabase Auth: real accounts, unique usernames, a 6-digit code emailed at
+ * sign-up, and one login_events row per sign-in.
+ *
+ * The email confirmation template must print {{ .Token }} for the code to
+ * arrive — see docs/supabase-setup.md.
+ */
+
+function requireClient() {
+  const sb = getSupabase();
+  if (!sb) throw new AuthError("not_configured");
+  return sb;
+}
+
+type SupaError = { message?: string; code?: string; status?: number } | null;
+
+function mapAuthError(error: SupaError): AuthError {
+  const message = error?.message ?? "";
+  const code = error?.code ?? "";
+
+  if (/database error saving new user/i.test(message)) return new AuthError("username_taken", message);
+  if (code === "invalid_credentials" || /invalid login credentials/i.test(message)) return new AuthError("invalid_credentials", message);
+  if (code === "email_not_confirmed" || /email not confirmed/i.test(message)) return new AuthError("email_not_confirmed", message);
+  if (code === "user_already_exists" || /already registered|already exists/i.test(message)) return new AuthError("email_exists", message);
+  if (code === "otp_expired" || /expired/i.test(message)) return new AuthError("code_expired", message);
+  if (/token has expired or is invalid|invalid token|invalid otp/i.test(message)) return new AuthError("invalid_code", message);
+  if (error?.status === 429 || /rate limit|too many requests|only request this after/i.test(message)) return new AuthError("rate_limited", message);
+  if (code === "weak_password" || /password should be|weak password|known to be weak/i.test(message)) return new AuthError("weak_password", message);
+  if (/unique|duplicate key/i.test(message)) return new AuthError("username_taken", message);
+  return new AuthError("unknown", message);
+}
+
+async function fetchProfileRow(userId: string): Promise<ProfileRow | null> {
+  const sb = requireClient();
+  const { data, error } = await sb.from("profiles").select("*").eq("id", userId).maybeSingle();
+  if (error) return null;
+  return (data as ProfileRow | null) ?? null;
+}
+
+/**
+ * The sign-up trigger creates the profile row. This is the safety net for a
+ * project where the trigger was never installed: it creates the row from the
+ * metadata the sign-up sent, and reports a taken username clearly.
+ */
+async function ensureProfile(user: User): Promise<ProfileRow | null> {
+  const existing = await fetchProfileRow(user.id);
+  if (existing) return existing;
+
+  const sb = requireClient();
+  const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+  const username = typeof meta.username === "string" ? meta.username.trim().toLowerCase() : "";
+  const name = typeof meta.name === "string" ? meta.name.trim() : "";
+
+  const { data, error } = await sb
+    .from("profiles")
+    .insert({
+      id: user.id,
+      username: username && USERNAME_RE.test(username) ? username : null,
+      name: name || (user.email ?? "").split("@")[0] || "",
+      email: user.email ?? null,
+      cf_handle: typeof meta.cf_handle === "string" && meta.cf_handle ? meta.cf_handle : null,
+    })
+    .select("*")
+    .maybeSingle();
+
+  if (error) {
+    if (error.code === "23505") throw new AuthError("username_taken", error.message);
+    return null;
+  }
+  return (data as ProfileRow | null) ?? null;
+}
+
+/**
+ * Writes one login_events row. Prefers the server route, which knows the real
+ * IP; falls back to a direct insert (allowed by RLS for your own row) when the
+ * service role key is not configured. Never throws: sign-in must not fail
+ * because history could not be written.
+ */
+async function recordLogin(method: "password" | "code" | "oauth"): Promise<void> {
+  const sb = getSupabase();
+  if (!sb) return;
+
+  try {
+    const { data } = await sb.auth.getSession();
+    const session = data.session;
+    if (!session) return;
+
+    try {
+      const res = await fetch("/api/auth/login-event", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ method }),
+      });
+      const json = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+      if (json?.ok) return;
+    } catch {
+      /* fall through to the direct insert */
+    }
+
+    await sb.from("login_events").insert({
+      user_id: session.user.id,
+      method,
+      device: typeof navigator === "undefined" ? null : deviceLabel(navigator.userAgent),
+    });
+  } catch {
+    /* history is best effort */
+  }
+}
+
+function toProfile(user: User, row: ProfileRow | null): UserProfile {
+  return row ? mapProfileRow(row) : mapUserFallback(user);
+}
+
+export const supabaseAuth: AuthService = {
+  isLive: true,
+  requiresEmailCode: true,
+
+  async isUsernameAvailable(username) {
+    const clean = username.trim().toLowerCase();
+    if (!USERNAME_RE.test(clean)) return false;
+    const sb = getSupabase();
+    if (!sb) return true;
+
+    const { data, error } = await sb.rpc("username_available", { candidate: clean });
+    // If the SQL helper is missing, let the unique index decide at sign-up.
+    if (error) return true;
+    return data === true;
+  },
+
+  async signUp(input: SignUpInput): Promise<SignUpResult> {
+    const sb = requireClient();
+    const username = input.username.trim().toLowerCase();
+    const email = input.email.trim().toLowerCase();
+
+    if (!USERNAME_RE.test(username)) throw new AuthError("username_invalid");
+    if (!(await this.isUsernameAvailable(username))) throw new AuthError("username_taken");
+
+    const { data, error } = await sb.auth.signUp({
+      email,
+      password: input.password,
+      options: {
+        data: {
+          username,
+          name: input.name.trim(),
+          cf_handle: input.cfHandle?.trim() || null,
+        },
+      },
+    });
+
+    if (error) throw mapAuthError(error);
+    if (!data.user) throw new AuthError("unknown", "No user returned");
+
+    // With email confirmation on, Supabase answers an existing address with a
+    // user that has no identities, so the address is never revealed.
+    if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      throw new AuthError("email_exists");
+    }
+
+    if (data.session) {
+      const row = await ensureProfile(data.user);
+      await recordLogin("code");
+      return { status: "signed_in", user: toProfile(data.user, row) };
+    }
+
+    return { status: "verify", email };
+  },
+
+  async verifySignUpCode(email, code) {
+    const sb = requireClient();
+    const token = code.replace(/\D/g, "");
+
+    const { data, error } = await sb.auth.verifyOtp({
+      email: email.trim().toLowerCase(),
+      token,
+      type: "signup",
+    });
+    if (error) throw mapAuthError(error);
+    if (!data.user) throw new AuthError("invalid_code");
+
+    const row = await ensureProfile(data.user);
+    await recordLogin("code");
+    return toProfile(data.user, row);
+  },
+
+  async resendSignUpCode(email) {
+    const sb = requireClient();
+    const { error } = await sb.auth.resend({ type: "signup", email: email.trim().toLowerCase() });
+    if (error) throw mapAuthError(error);
+  },
+
+  async signIn(email, password) {
+    const sb = requireClient();
+    const { data, error } = await sb.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
+    if (error) throw mapAuthError(error);
+    if (!data.user) throw new AuthError("unknown");
+
+    await recordLogin("password");
+    const row = await fetchProfileRow(data.user.id);
+    return toProfile(data.user, row);
+  },
+
+  async currentUser() {
+    const sb = getSupabase();
+    if (!sb) return null;
+    try {
+      const { data } = await sb.auth.getSession();
+      if (!data.session?.user) return null;
+      const row = await fetchProfileRow(data.session.user.id);
+      return toProfile(data.session.user, row);
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Verifies the current password by signing in with it, then sets the new one.
+   * Supabase has no "check password" endpoint, and signing in again keeps the
+   * same session, so the user stays where they are.
+   */
+  async changePassword(currentPassword, newPassword) {
+    const sb = requireClient();
+
+    const { data: sessionData } = await sb.auth.getSession();
+    const email = sessionData.session?.user.email;
+    if (!email) throw new AuthError("not_configured", "No signed-in session");
+
+    const { error: verifyError } = await sb.auth.signInWithPassword({ email, password: currentPassword });
+    if (verifyError) throw mapAuthError(verifyError);
+
+    const { error } = await sb.auth.updateUser({ password: newPassword });
+    if (error) throw mapAuthError(error);
+  },
+
+  async signOut() {
+    const sb = getSupabase();
+    if (!sb) return;
+    await sb.auth.signOut();
+  },
+};

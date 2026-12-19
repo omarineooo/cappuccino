@@ -2,27 +2,82 @@ import type {
   ChatMessage,
   JudgeResult,
   Language,
+  LoginEvent,
   Problem,
+  Submission,
   TopicId,
   UserProfile,
 } from "@/lib/types";
 
 /**
  * Service contracts. The UI only talks to these interfaces.
- * Today every service is a mock (./mock). Later each one gets a real
- * implementation and is swapped in ./index.ts — no UI changes needed.
+ * Each service has a mock (./mock) and, once connected, a real implementation
+ * swapped in ./index.ts — no UI changes needed.
  *
- *  AuthService       → Supabase Auth
+ *  AuthService       → Supabase Auth (./supabase/auth.ts)
+ *  ProfileService    → Supabase profiles / submissions / login_events
  *  ProblemService    → Supabase tables imported from open-r1/codeforces
  *  JudgeService      → Judge0 (self-hosted) + dataset checker for multi-answer problems
  *  CodeforcesService → https://codeforces.com/api (user.info, user.status), cached in Supabase
  *  AiService         → Barista model (hosted LLM API now, our own model later)
  */
 
+export interface SignUpInput {
+  name: string;
+  /** Unique account handle, already lowercased and validated by the form. */
+  username: string;
+  email: string;
+  password: string;
+  cfHandle?: string;
+}
+
+/**
+ * Sign-up is two steps when the backend confirms emails: the account exists but
+ * has no session until the 6-digit code is entered.
+ */
+export type SignUpResult = { status: "verify"; email: string } | { status: "signed_in"; user: UserProfile };
+
 export interface AuthService {
+  /** True when accounts live in a real backend instead of the browser demo. */
+  readonly isLive: boolean;
+  /** True when sign-up needs the emailed 6-digit code step. */
+  readonly requiresEmailCode: boolean;
   signIn(email: string, password: string): Promise<UserProfile>;
-  signUp(input: { name: string; email: string; password: string; cfHandle?: string }): Promise<UserProfile>;
+  signUp(input: SignUpInput): Promise<SignUpResult>;
+  /** Verifies the 6-digit code sent to the email after sign-up. */
+  verifySignUpCode(email: string, code: string): Promise<UserProfile>;
+  /** Sends a fresh code to the pending sign-up. */
+  resendSignUpCode(email: string): Promise<void>;
+  /** False when the username is taken or does not fit the rules. */
+  isUsernameAvailable(username: string): Promise<boolean>;
+  /** The signed-in user, when a session survives a reload. Null otherwise. */
+  currentUser(): Promise<UserProfile | null>;
+  /**
+   * Sets a new password. The current one is verified first, so someone who
+   * finds an open session cannot change it. Throws AuthError on a wrong
+   * current password or a rejected new one.
+   */
+  changePassword(currentPassword: string, newPassword: string): Promise<void>;
   signOut(): Promise<void>;
+}
+
+export interface ProfileData {
+  profile: UserProfile;
+  submissions: Submission[];
+  logins: LoginEvent[];
+}
+
+export interface ProfileService {
+  /** Null when there is no backend or nobody is signed in. */
+  load(): Promise<ProfileData | null>;
+  /** Best effort: silently does nothing without a session. */
+  saveSubmission(sub: Submission): Promise<void>;
+  /** Stores the placement level on the account, so it follows the user. */
+  saveLevel(level: number): Promise<void>;
+  /** Renames the account (display name only, never the username). */
+  updateName(name: string): Promise<boolean>;
+  /** Stores the Codeforces handle and rating. False when nothing was written. */
+  saveCodeforces(handle: string, rating: number | null): Promise<boolean>;
 }
 
 export interface ProblemQuery {
@@ -50,9 +105,27 @@ export interface JudgeService {
   judge(req: JudgeRequest, onProgress?: (test: number, total: number) => void): Promise<JudgeResult>;
 }
 
+/** A real Codeforces account, as read from the public API. */
+export interface CodeforcesUser {
+  /** Canonical spelling of the handle, as Codeforces writes it. */
+  handle: string;
+  /** Null when the handle has never been rated. */
+  rating: number | null;
+}
+
+/** Why a handle could not be used, so the form can say the right thing. */
+export type CodeforcesLookup =
+  | { status: "found"; user: CodeforcesUser }
+  | { status: "not-found" }
+  | { status: "error" };
+
 export interface CodeforcesService {
   /** Returns the current rating or null when the handle has no rated contests. */
   getRating(handle: string): Promise<number | null>;
+  /** Null when no Codeforces account has that handle, or the call failed. */
+  lookup(handle: string): Promise<CodeforcesUser | null>;
+  /** The same lookup, but it says whether the handle is wrong or the call failed. */
+  resolve(handle: string): Promise<CodeforcesLookup>;
 }
 
 export interface GenerateRequest {

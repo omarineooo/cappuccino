@@ -92,6 +92,8 @@ export interface Submission {
 export interface UserProfile {
   id: string;
   name: string;
+  /** Unique handle the account is known by, e.g. "omarineooo". */
+  username?: string;
   email: string;
   cfHandle?: string;
   /** Rating read from Codeforces for the handle, used as the placement start. */
@@ -100,6 +102,16 @@ export interface UserProfile {
   level: number | null;
   placedAt?: string;
   joinedAt: string;
+}
+
+/** One sign-in, newest first on the profile page. */
+export interface LoginEvent {
+  id: string;
+  at: string;
+  /** password | code | oauth */
+  method: string;
+  device?: string | null;
+  ip?: string | null;
 }
 
 export interface ChatMessage {

@@ -1,65 +1,168 @@
 -- ============================================================================
---  Cappuccino - Supabase schema
---  Run once in the Supabase dashboard: SQL Editor -> New query -> paste -> Run.
---  Safe to re-run: every object is created only if it is missing.
+-- Cappuccino — Supabase schema
+-- Run this in the Supabase SQL editor. It is idempotent: safe to run again
+-- after every patch, it never drops a table and never touches existing rows.
 --
---  Tables
---    profiles       one row per auth user (name, Codeforces handle, level)
---    submissions    every judged run, for history and the dashboard
---    problems       the imported open-r1/codeforces dataset
---    problem_tests  hidden tests, used by "Run all tests" (server only)
+-- What it sets up:
+--   1. public.profiles        one row per account, with a unique username
+--   2. public.login_events    one row per sign-in (readable only by its owner)
+--   3. public.submissions     practice submissions, so the profile page works
+--                             on any device (readable/writable only by owner)
+--   4. trigger on auth.users  creates the profile row at sign-up
+--   5. username_available()   callable before sign-up to reject duplicates
 --
---  Security
---    Row level security is on for every table. A user can only read and write
---    their own rows; problems are public to read; problem_tests are readable
---    only by the service role (that is: only from the server).
+-- Row Level Security: every table is owner-only. Users can read their own
+-- rows and nothing else. The service role (server only) bypasses RLS.
 -- ============================================================================
 
-create extension if not exists "pgcrypto";
-
--- ---------------------------------------------------------------- profiles --
+-- ---------------------------------------------------------------------------
+-- 1. profiles
+-- ---------------------------------------------------------------------------
 create table if not exists public.profiles (
-  id          uuid primary key references auth.users (id) on delete cascade,
-  name        text not null default '',
-  cf_handle   text,
-  cf_rating   integer,
-  level       integer check (level is null or level between 800 and 3500),
-  placed_at   timestamptz,
-  created_at  timestamptz not null default now(),
-  updated_at  timestamptz not null default now()
+  id uuid primary key references auth.users (id) on delete cascade,
+  username text,
+  name text not null default '',
+  email text,
+  cf_handle text,
+  cf_rating integer,
+  level integer,
+  placed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 
-comment on table public.profiles is 'Public profile of a Cappuccino user, one row per auth user.';
-comment on column public.profiles.level is 'Codeforces-style rating estimate; null until the placement test is finished.';
+-- Add anything an older version of this table is missing.
+alter table public.profiles add column if not exists username text;
+alter table public.profiles add column if not exists name text not null default '';
+alter table public.profiles add column if not exists email text;
+alter table public.profiles add column if not exists cf_handle text;
+alter table public.profiles add column if not exists cf_rating integer;
+alter table public.profiles add column if not exists level integer;
+alter table public.profiles add column if not exists placed_at timestamptz;
+alter table public.profiles add column if not exists created_at timestamptz not null default now();
+alter table public.profiles add column if not exists updated_at timestamptz not null default now();
+
+-- One username per account, compared without case: "Omar" and "omar" collide.
+create unique index if not exists profiles_username_key on public.profiles (lower(username));
+
+-- Usernames: 3–20 characters, start with a letter, letters/digits/underscore.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'profiles_username_format'
+      and conrelid = 'public.profiles'::regclass
+  ) then
+    alter table public.profiles
+      add constraint profiles_username_format
+      check (username is null or username ~ '^[a-z][a-z0-9_]{2,19}$');
+  end if;
+end
+$$;
 
 alter table public.profiles enable row level security;
 
-drop policy if exists "profiles: read own"   on public.profiles;
-drop policy if exists "profiles: insert own" on public.profiles;
-drop policy if exists "profiles: update own" on public.profiles;
-
+drop policy if exists "profiles: read own" on public.profiles;
 create policy "profiles: read own" on public.profiles
   for select to authenticated
   using (auth.uid() = id);
 
+drop policy if exists "profiles: insert own" on public.profiles;
 create policy "profiles: insert own" on public.profiles
   for insert to authenticated
   with check (auth.uid() = id);
 
+drop policy if exists "profiles: update own" on public.profiles;
 create policy "profiles: update own" on public.profiles
   for update to authenticated
   using (auth.uid() = id)
   with check (auth.uid() = id);
 
--- Keep updated_at honest.
+grant select, insert, update on public.profiles to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 2. login_events — one row per sign-in
+-- ---------------------------------------------------------------------------
+create table if not exists public.login_events (
+  id bigint generated by default as identity primary key,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  occurred_at timestamptz not null default now(),
+  method text not null default 'password',
+  device text,
+  user_agent text,
+  ip inet
+);
+
+create index if not exists login_events_user_time_idx
+  on public.login_events (user_id, occurred_at desc);
+
+alter table public.login_events enable row level security;
+
+drop policy if exists "login_events: read own" on public.login_events;
+create policy "login_events: read own" on public.login_events
+  for select to authenticated
+  using (auth.uid() = user_id);
+
+-- The normal writer is the server (service role, which records the real IP).
+-- This policy is the fallback so sign-ins still record without the service key.
+drop policy if exists "login_events: insert own" on public.login_events;
+create policy "login_events: insert own" on public.login_events
+  for insert to authenticated
+  with check (auth.uid() = user_id);
+
+grant select, insert on public.login_events to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3. submissions — practice attempts, so the profile page is not tied to one
+--    browser. Placement-test attempts are never stored here.
+-- ---------------------------------------------------------------------------
+create table if not exists public.submissions (
+  id text not null,
+  user_id uuid not null references auth.users (id) on delete cascade,
+  problem_id text not null,
+  problem_title text not null,
+  source text not null default 'codeforces',
+  rating integer,
+  language text not null,
+  verdict text not null,
+  passed_tests integer,
+  total_tests integer,
+  failed_test integer,
+  time_ms integer,
+  memory_kb integer,
+  code text,
+  created_at timestamptz not null default now(),
+  primary key (user_id, id)
+);
+
+create index if not exists submissions_user_time_idx
+  on public.submissions (user_id, created_at desc);
+
+alter table public.submissions enable row level security;
+
+drop policy if exists "submissions: read own" on public.submissions;
+create policy "submissions: read own" on public.submissions
+  for select to authenticated
+  using (auth.uid() = user_id);
+
+drop policy if exists "submissions: insert own" on public.submissions;
+create policy "submissions: insert own" on public.submissions
+  for insert to authenticated
+  with check (auth.uid() = user_id);
+
+grant select, insert on public.submissions to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 4. updated_at
+-- ---------------------------------------------------------------------------
 create or replace function public.touch_updated_at()
 returns trigger
 language plpgsql
 as $$
 begin
-  new.updated_at = now();
+  new.updated_at := now();
   return new;
-end;
+end
 $$;
 
 drop trigger if exists profiles_touch_updated_at on public.profiles;
@@ -67,23 +170,44 @@ create trigger profiles_touch_updated_at
   before update on public.profiles
   for each row execute function public.touch_updated_at();
 
--- A profile row appears the moment the account is created.
+-- ---------------------------------------------------------------------------
+-- 5. new auth user → profile row
+--    Sign-up sends { username, name, cf_handle } as user metadata.
+--    A duplicate username raises, which cancels the sign-up: two accounts can
+--    never share a name.
+-- ---------------------------------------------------------------------------
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  v_username text;
+  v_name text;
 begin
-  insert into public.profiles (id, name, cf_handle)
+  v_username := lower(trim(coalesce(new.raw_user_meta_data ->> 'username', '')));
+  v_name := nullif(trim(coalesce(new.raw_user_meta_data ->> 'name', '')), '');
+
+  if v_username = '' then
+    v_username := 'user_' || substr(replace(new.id::text, '-', ''), 1, 8);
+  end if;
+
+  insert into public.profiles (id, username, name, email, cf_handle)
   values (
     new.id,
-    coalesce(nullif(new.raw_user_meta_data ->> 'name', ''), split_part(coalesce(new.email, ''), '@', 1)),
-    nullif(new.raw_user_meta_data ->> 'cf_handle', '')
+    v_username,
+    coalesce(v_name, split_part(coalesce(new.email, ''), '@', 1)),
+    new.email,
+    nullif(trim(coalesce(new.raw_user_meta_data ->> 'cf_handle', '')), '')
   )
   on conflict (id) do nothing;
+
   return new;
-end;
+exception
+  when unique_violation then
+    raise exception 'username already taken' using errcode = '23505';
+end
 $$;
 
 drop trigger if exists on_auth_user_created on auth.users;
@@ -91,118 +215,25 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- ------------------------------------------------------------- submissions --
-create table if not exists public.submissions (
-  id             uuid primary key default gen_random_uuid(),
-  user_id        uuid not null references public.profiles (id) on delete cascade,
-  problem_id     text not null,
-  problem_title  text not null,
-  source         text not null check (source in ('codeforces', 'barista')),
-  rating         integer not null,
-  language       text not null check (language in ('cpp', 'python', 'java')),
-  code           text not null,
-  verdict        text not null check (verdict in (
-                   'accepted', 'wrong_answer', 'time_limit',
-                   'memory_limit', 'runtime_error', 'compilation_error')),
-  passed_tests   integer not null default 0,
-  total_tests    integer not null default 0,
-  failed_test    integer,
-  time_ms        integer not null default 0,
-  memory_kb      integer not null default 0,
-  compile_output text,
-  diagnosis      jsonb,
-  created_at     timestamptz not null default now()
-);
+-- ---------------------------------------------------------------------------
+-- 6. username_available(candidate) — callable before an account exists,
+--    so the sign-up form can say "taken" before anything is created.
+-- ---------------------------------------------------------------------------
+create or replace function public.username_available(candidate text)
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select case
+    when candidate is null then false
+    when lower(candidate) !~ '^[a-z][a-z0-9_]{2,19}$' then false
+    else not exists (
+      select 1 from public.profiles p where lower(p.username) = lower(candidate)
+    )
+  end
+$$;
 
-comment on table public.submissions is 'One row per judged run. Written by /api/judge for a signed-in user.';
-
-create index if not exists submissions_user_created_idx on public.submissions (user_id, created_at desc);
-create index if not exists submissions_user_problem_idx on public.submissions (user_id, problem_id);
-
-alter table public.submissions enable row level security;
-
-drop policy if exists "submissions: read own"   on public.submissions;
-drop policy if exists "submissions: insert own" on public.submissions;
-
-create policy "submissions: read own" on public.submissions
-  for select to authenticated
-  using (auth.uid() = user_id);
-
-create policy "submissions: insert own" on public.submissions
-  for insert to authenticated
-  with check (auth.uid() = user_id);
-
--- ---------------------------------------------------------------- problems --
-create table if not exists public.problems (
-  id               text primary key,              -- e.g. "cf-800-a" or "1850A"
-  source           text not null default 'codeforces' check (source in ('codeforces', 'barista')),
-  title            text not null,
-  rating           integer not null,
-  tags             text[] not null default '{}',  -- TopicId values: greedy, dp, binary-search, ...
-  time_limit_sec   numeric(4, 2) not null default 1,
-  memory_limit_mb  integer not null default 256,
-  statement        text not null,
-  input_format     text not null default '',
-  output_format    text not null default '',
-  samples          jsonb not null default '[]'::jsonb,   -- [{ "input": "...", "output": "..." }]
-  note             text,
-  steps            jsonb,                                -- { "hint": "...", "idea": "...", "approach": "..." }
-  origin           jsonb,                                -- { "contestId": 1850, "index": "A" }
-  created_at       timestamptz not null default now()
-);
-
-comment on table public.problems is 'Imported open-r1/codeforces rows, trimmed to the fields the site needs.';
-comment on column public.problems.samples is 'Statement samples: [{ "input": "...", "output": "..." }].';
-comment on column public.problems.steps is 'Step-by-step idea: { "hint": "...", "idea": "...", "approach": "..." }.';
-
-create index if not exists problems_rating_idx on public.problems (rating);
-create index if not exists problems_tags_idx on public.problems using gin (tags);
-
-alter table public.problems enable row level security;
-
-drop policy if exists "problems: public read" on public.problems;
-
--- The problem list is the product: readable without signing in, never writable
--- from the browser. Loads run with the service role key.
-create policy "problems: public read" on public.problems
-  for select to anon, authenticated
-  using (true);
-
--- ----------------------------------------------------------- problem_tests --
-create table if not exists public.problem_tests (
-  id          bigint generated always as identity primary key,
-  problem_id  text not null references public.problems (id) on delete cascade,
-  position    integer not null default 0,
-  input       text not null,
-  output      text not null,
-  created_at  timestamptz not null default now()
-);
-
-comment on table public.problem_tests is 'Hidden tests for "Run all tests". Readable by the service role only.';
-
-create index if not exists problem_tests_problem_idx on public.problem_tests (problem_id, position);
-
-alter table public.problem_tests enable row level security;
-
--- No policies on purpose: with RLS on and none defined, anon and authenticated
--- see nothing. The service role bypasses RLS, so only /api/judge can read tests.
-
--- ------------------------------------------------------------------ grants --
-grant usage on schema public to anon, authenticated;
-grant select on public.problems to anon, authenticated;
-grant select, insert, update on public.profiles to authenticated;
-grant select, insert on public.submissions to authenticated;
-
--- ============================================================================
---  After running this file
---
---  1. Authentication -> Providers -> Email: turn "Confirm email" off while the
---     app has no "check your inbox" screen; otherwise sign-up stops before it
---     gets a session.
---  2. Copy the project URL and the anon key into .env.local
---     (NEXT_PUBLIC_SUPABASE_URL / NEXT_PUBLIC_SUPABASE_ANON_KEY) and the
---     service role key into SUPABASE_SERVICE_ROLE_KEY (server only).
---  3. Import the problem dataset into public.problems (and the hidden tests into
---     public.problem_tests) with the service role key. Until then the app falls
---     back to the 19 bundled problems in src/lib/data/problems.ts.
--- ============================================================================
+revoke all on function public.username_available(text) from public;
+grant execute on function public.username_available(text) to anon, authenticated;

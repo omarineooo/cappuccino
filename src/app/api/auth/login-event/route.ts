@@ -1,0 +1,67 @@
+import { createAdminClient } from "@/lib/supabase/admin";
+import { deviceLabel } from "@/lib/supabase/device";
+
+/**
+ * POST /api/auth/login-event
+ *
+ * Records one sign-in for the signed-in user. This lives on the server only so
+ * the row can carry the real IP from the request headers and the user id can be
+ * taken from a verified access token instead of trusted from the browser.
+ *
+ * Body: { method?: "password" | "code" | "oauth" }
+ * Auth: Authorization: Bearer <supabase access token>
+ *
+ * Answers { ok: true } when the row was written, { ok: false, reason } when it
+ * was skipped (no service key, no token) — the client falls back to a direct
+ * insert under Row Level Security, so a missing service key never breaks sign-in.
+ */
+
+const METHODS = new Set(["password", "code", "oauth"]);
+
+function bearerToken(request: Request): string {
+  const header = request.headers.get("authorization") ?? "";
+  return header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+}
+
+export async function POST(request: Request) {
+  const token = bearerToken(request);
+  if (!token) {
+    return Response.json({ ok: false, reason: "unauthenticated" }, { status: 401 });
+  }
+
+  const admin = createAdminClient();
+  if (!admin) {
+    // Not an error: the browser records the event itself under RLS.
+    return Response.json({ ok: false, reason: "not-configured" });
+  }
+
+  const { data, error } = await admin.auth.getUser(token);
+  if (error || !data.user) {
+    return Response.json({ ok: false, reason: "invalid-token" }, { status: 401 });
+  }
+
+  let method = "password";
+  try {
+    const body = (await request.json()) as { method?: unknown } | null;
+    if (typeof body?.method === "string" && METHODS.has(body.method)) method = body.method;
+  } catch {
+    /* empty body: keep the default */
+  }
+
+  const userAgent = request.headers.get("user-agent") ?? "";
+  const forwarded = request.headers.get("x-forwarded-for") ?? "";
+  const ip = forwarded.split(",")[0]?.trim() || request.headers.get("x-real-ip") || null;
+
+  const { error: insertError } = await admin.from("login_events").insert({
+    user_id: data.user.id,
+    method,
+    device: deviceLabel(userAgent),
+    user_agent: userAgent || null,
+    ip,
+  });
+
+  if (insertError) {
+    return Response.json({ ok: false, reason: "insert-failed" }, { status: 500 });
+  }
+  return Response.json({ ok: true });
+}

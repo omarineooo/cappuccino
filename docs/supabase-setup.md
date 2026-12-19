@@ -1,0 +1,97 @@
+# Connecting Supabase
+
+Accounts, unique usernames, the 6-digit email code and the login history all run
+on Supabase. Until the two public env vars below exist the app keeps working on
+the browser demo, so nothing breaks while you set this up.
+
+## 1. Create the project and copy three keys
+
+Supabase dashboard → **Project Settings → API**:
+
+| Value | Where it goes |
+| --- | --- |
+| Project URL | `NEXT_PUBLIC_SUPABASE_URL` |
+| `anon` / publishable key | `NEXT_PUBLIC_SUPABASE_ANON_KEY` |
+| `service_role` / secret key | `SUPABASE_SERVICE_ROLE_KEY` |
+
+Copy `.env.example` to `.env.local` and fill them in, then restart `npm run dev`.
+
+- The two `NEXT_PUBLIC_` values are public by design: every table is protected by
+  Row Level Security, so that key can only touch the signed-in user's own rows.
+- `SUPABASE_SERVICE_ROLE_KEY` bypasses Row Level Security. It must never get a
+  `NEXT_PUBLIC_` prefix, never be imported in a client component, and never be
+  committed. Only `src/app/api/auth/login-event/route.ts` uses it, on the server.
+  Without it everything still works; login rows then come from the browser
+  (no IP address).
+
+## 2. Run the schema
+
+Supabase dashboard → **SQL Editor** → paste the whole of `supabase/schema.sql` →
+**Run**. It is idempotent: run it again after every patch that touches the schema.
+
+It creates `profiles` (unique username), `login_events`, `submissions`, the
+sign-up trigger and the `username_available()` helper, and enables RLS so a user
+can only read their own rows.
+
+## 3. Make the 6-digit code actually arrive
+
+Three settings in **Authentication**:
+
+1. **Sign In / Providers → Email → Confirm email: ON.** With it off, sign-up
+   returns a session immediately and no code is ever sent.
+2. **Emails → Confirm signup**: the template must contain `{{ .Token }}`, for
+   example:
+
+   ```html
+   <h2>Your Cappuccino code</h2>
+   <p style="font-size:28px;letter-spacing:6px"><b>{{ .Token }}</b></p>
+   ```
+
+   The default template only has `{{ .ConfirmationURL }}`, which sends a link
+   instead of a code — the code box would then never get a number to check.
+3. **SMTP (recommended before you demo it).** The built-in Supabase sender is
+   rate-limited to a couple of messages per hour and often lands in spam. Set a
+   custom SMTP under **Project Settings → Authentication → SMTP** (Resend,
+   Brevo, or a Gmail app password all work) and set the sender name to
+   Cappuccino.
+
+## 4. Try it
+
+Sign up with a username, an email you can open, and a password of 8+ characters.
+The form says "Available" or "already taken" before submitting. After submitting,
+the 6-digit box appears; the code is valid for one hour.
+
+If a sign-up fails, the dashboard shows the reason under
+**Authentication → Users** and **Logs → Auth logs**.
+
+## Codeforces and passwords (no extra setup)
+
+- Linking a handle calls `GET /api/codeforces/handle?handle=...`, which reads
+  `codeforces.com/api/user.info` from the server. No API key is needed for public
+  data. Codeforces allows one request every two seconds per IP, so the route is
+  only hit when someone links or refreshes a handle.
+- Changing the password asks for the current one first and checks it by signing
+  in again, then calls `updateUser({ password })`. That also satisfies Supabase's
+  "Secure password change" setting, so it can stay on.
+
+## Common messages
+
+| Message | Cause |
+| --- | --- |
+| This username is already taken | Someone has it. The unique index is case-insensitive. |
+| This email already has an account | Supabase does not reveal addresses, so the form says this when the sign-up returns no identity. Sign in instead. |
+| The code is wrong or has expired | Wrong digits, or older than an hour. Send a new code. |
+| Too many tries | Built-in email rate limit. Wait a minute, or set custom SMTP. |
+| Accounts are not connected yet | `NEXT_PUBLIC_SUPABASE_URL` / `ANON_KEY` are missing in `.env.local`. |
+
+---
+
+## بالعربي — الخطوات باختصار
+
+1. اعمل مشروع Supabase، وانسخ من **Project Settings → API**: الـ URL، ومفتاح `anon`، ومفتاح `service_role`.
+2. حطهم في `.env.local` (المفتاحين الأولانيين بـ `NEXT_PUBLIC_`، ومفتاح `service_role` من غير `NEXT_PUBLIC_` لأنه سري وبيفتح كل الجداول).
+3. افتح **SQL Editor** والصق `supabase/schema.sql` كله واضغط **Run**. آمن تشغله تاني في أي وقت.
+4. **Authentication → Providers → Email**: خلي **Confirm email** شغال.
+5. **Authentication → Emails → Confirm signup**: ضيف `{{ .Token }}` في القالب. القالب الافتراضي بيبعت لينك بس، من غير الكود.
+6. يفضل تحط SMTP خاص بك، لأن إيميل Supabase الافتراضي محدود (رسالتين في الساعة) وبيقع في الـ spam.
+7. جرّب تسجيل حساب بإيميلك، وبعدها هتلاقي الكود في الإيميل، وسجل الدخول بيتسجل في صفحتك.
