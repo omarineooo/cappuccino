@@ -789,3 +789,18 @@ drop trigger if exists problem_locks_limit on public.problem_locks;
 create trigger problem_locks_limit before insert on public.problem_locks
   for each row execute function public.limit_problem_locks();
 revoke all on function public.limit_problem_locks() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 11. Do not publish a description of the API
+--    By default the address /rest/v1/ lists every table, column and function the
+--    caller may use. The app never reads it.
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  alter role authenticator set pgrst.openapi_mode = 'disabled';
+exception
+  when insufficient_privilege or undefined_object then
+    raise notice 'The API description could not be switched off: %', sqlerrm;
+end
+$$;
+notify pgrst, 'reload config';
