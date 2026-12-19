@@ -1,8 +1,9 @@
 "use client";
 
 import { getSupabase } from "@/lib/supabase/client";
-import type { Submission } from "@/lib/types";
+import type { Problem, Submission } from "@/lib/types";
 import type { ProfileData, ProfileService } from "../contracts";
+import { mapProblemRow, type ProblemRow } from "./problem-row";
 import { mapLoginRow, mapProfileRow, mapSubmissionRow, mapUserFallback, type LoginEventRow, type ProfileRow, type SubmissionRow } from "./map";
 
 /**
@@ -157,6 +158,23 @@ export const supabaseProfile: ProfileService = {
     try {
       const { data } = await sb.from("problem_locks").select("problem_id");
       return (data ?? []).map((row: { problem_id: string }) => row.problem_id);
+    } catch {
+      return [];
+    }
+  },
+
+  async loadBrewed(): Promise<Problem[]> {
+    const sb = getSupabase();
+    if (!sb) return [];
+    try {
+      // The policy on problems shows a Barista problem to its owner only.
+      const { data } = await sb
+        .from("problems")
+        .select("id, source, title, rating, tags, time_limit_sec, memory_limit_mb, statement, input_format, output_format, samples, note, steps, origin, created_at")
+        .eq("source", "barista")
+        .order("created_at", { ascending: false })
+        .limit(50);
+      return ((data ?? []) as ProblemRow[]).map(mapProblemRow);
     } catch {
       return [];
     }

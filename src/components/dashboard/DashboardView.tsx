@@ -67,7 +67,7 @@ export function DashboardView() {
           <p className="text-sm font-semibold text-caramel">{d.dashboard.level}</p>
           {level != null && rank ? (
             <>
-              <p className="display mt-3 text-7xl tabular-nums md:text-8xl" dir="ltr">
+              <p className="display mt-3 text-7xl tabular-nums md:text-8xl rtl:text-end" dir="ltr">
                 <CountUp to={level} />
               </p>
               <p className="mt-2 text-lg font-semibold" style={{ color: "#d5aa83" }}>
@@ -115,7 +115,7 @@ export function DashboardView() {
           ].map((s) => (
             <div key={s.label} className="rounded-2xl bg-crema/60 px-3 py-3 lg:bg-transparent lg:px-0 lg:py-1">
               <p className="text-xs text-muted">{s.label}</p>
-              <p className="text-2xl font-extrabold tabular-nums md:text-3xl" dir="ltr">
+              <p className="text-2xl font-extrabold tabular-nums md:text-3xl rtl:text-end" dir="ltr">
                 <CountUp to={s.value} />
                 {s.suffix}
               </p>

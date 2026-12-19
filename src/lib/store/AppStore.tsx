@@ -96,14 +96,6 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         if (!alive) return;
         const current = store.read();
         if (remote) {
-          void services.profile.loadLocks().then((ids) => {
-            if (!ids.length) return;
-            setState((s) => {
-              const have = new Set(s.locks.map((l) => l.problemId));
-              const add = ids.filter((id) => !have.has(id)).map((problemId) => ({ problemId, reason: "server", at: "" }));
-              return add.length ? { ...s, locks: [...s.locks, ...add] } : s;
-            });
-          });
           if (current.user && UUID_RE.test(current.user.id) && current.user.id !== remote.id) {
             // Another account was used on this browser: none of its data carries over.
             clearDrafts();
@@ -123,7 +115,40 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [ready]);
 
-  const setUser = useCallback((user: UserProfile | null) => setState((s) => ({ ...s, user })), []);
+  // The account's history, Barista problems and closed problems follow it to every
+  // browser. Runs after a reload and after signing in, and only adds what is missing.
+  const account = state.user && UUID_RE.test(state.user.id) ? state.user.id : null;
+  useEffect(() => {
+    if (!ready || !account || !services.auth.isLive) return;
+    void Promise.all([services.profile.load(), services.profile.loadBrewed(), services.profile.loadLocks()]).then(([data, brewed, locks]) => {
+      setState((s) => {
+        if (s.user?.id !== account || (data && data.profile.id !== account)) return s;
+        const runs = new Set(s.submissions.map((x) => x.id));
+        const problems = new Set(s.brewed.map((x) => x.id));
+        const closed = new Set(s.locks.map((x) => x.problemId));
+        const submissions = [...s.submissions, ...(data?.submissions ?? []).filter((x) => !runs.has(x.id))]
+          .sort((x, y) => Date.parse(y.createdAt) - Date.parse(x.createdAt))
+          .slice(0, 300);
+        const days = submissions.filter((x) => x.result.verdict === "accepted").map((x) => dayKey(new Date(x.createdAt)));
+        return {
+          ...s,
+          submissions,
+          solvedDays: [...new Set([...s.solvedDays, ...days])],
+          brewed: [...s.brewed, ...brewed.filter((x) => !problems.has(x.id))],
+          locks: [...s.locks, ...locks.filter((id) => !closed.has(id)).map((problemId) => ({ problemId, reason: "server", at: "" }))],
+        };
+      });
+    });
+  }, [ready, account]);
+
+  const setUser = useCallback((user: UserProfile | null) => {
+    const before = store.read().user;
+    if (user && before && UUID_RE.test(before.id) && before.id !== user.id) {
+      // Signed in over another account: its history, closed problems and drafts stay behind.
+      clearDrafts();
+      setState({ ...EMPTY, user });
+    } else setState((s) => ({ ...s, user }));
+  }, []);
   const setLevel = useCallback((level: number) => {
     setState((s) => (s.user ? { ...s, user: { ...s.user, level, placedAt: new Date().toISOString() } } : s));
     // The level follows the account, not this browser.

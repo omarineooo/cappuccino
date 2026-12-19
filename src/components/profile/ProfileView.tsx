@@ -251,7 +251,7 @@ export function ProfileView() {
           ].map((s) => (
             <div key={s.label} className="rounded-2xl bg-crema/60 px-4 py-3">
               <p className="text-xs text-muted">{s.label}</p>
-              <p className="text-2xl font-extrabold tabular-nums md:text-3xl" dir="ltr">
+              <p className="text-2xl font-extrabold tabular-nums md:text-3xl rtl:text-end" dir="ltr">
                 {s.value}
                 {s.suffix}
               </p>
