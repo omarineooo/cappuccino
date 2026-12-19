@@ -7,6 +7,7 @@ import { TOPICS } from "@/lib/data/topics";
 import { dayKey } from "@/lib/utils";
 import { createPersistentStore, useHydrated, useNowMinute } from "@/lib/persistent";
 import { services } from "@/lib/services";
+import { claimDrafts, clearDrafts } from "@/lib/storage/drafts";
 import { LEVEL_MAX, levelGain, type LevelAward } from "@/lib/level";
 
 /** Supabase user ids are uuids; demo ids are not, which tells a real session from a local one. */
@@ -31,17 +32,6 @@ const EMPTY: PersistedState = { user: null, submissions: [], brewed: [], solvedD
 
 const store = createPersistentStore<PersistedState>("cappuccino.state.v1", EMPTY, (raw) => ({ ...EMPTY, ...JSON.parse(raw) }));
 const setState = store.set;
-
-/** Code drafts belong to the account that typed them (keys: see SolveWorkspace). */
-function clearDrafts() {
-  try {
-    Object.keys(window.localStorage)
-      .filter((key) => key.startsWith("cappuccino.draft."))
-      .forEach((key) => window.localStorage.removeItem(key));
-  } catch {
-    /* storage blocked: nothing was saved either */
-  }
-}
 
 interface AppStoreValue extends PersistedState {
   ready: boolean;
@@ -96,9 +86,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         if (!alive) return;
         const current = store.read();
         if (remote) {
+          claimDrafts(remote.id);
           if (current.user && UUID_RE.test(current.user.id) && current.user.id !== remote.id) {
             // Another account was used on this browser: none of its data carries over.
-            clearDrafts();
             setState({ ...EMPTY, user: remote });
           } else if (!current.user || current.user.id !== remote.id || current.user.level !== remote.level) {
             setState((s) => ({ ...s, user: { ...remote, level: remote.level ?? s.user?.level ?? null } }));
@@ -143,9 +133,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const setUser = useCallback((user: UserProfile | null) => {
     const before = store.read().user;
+    if (user && UUID_RE.test(user.id)) claimDrafts(user.id);
     if (user && before && UUID_RE.test(before.id) && before.id !== user.id) {
       // Signed in over another account: its history, closed problems and drafts stay behind.
-      clearDrafts();
       setState({ ...EMPTY, user });
     } else setState((s) => ({ ...s, user }));
   }, []);
