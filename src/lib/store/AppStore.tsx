@@ -32,6 +32,8 @@ const EMPTY: PersistedState = { user: null, submissions: [], brewed: [], solvedD
 
 const store = createPersistentStore<PersistedState>("cappuccino.state.v1", EMPTY, (raw) => ({ ...EMPTY, ...JSON.parse(raw) }));
 const setState = store.set;
+/** Grows with every sign-in and sign-out, so that an older answer can tell it is late. */
+let accountTurn = 0;
 
 interface AppStoreValue extends PersistedState {
   ready: boolean;
@@ -80,10 +82,12 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!ready || !services.auth.isLive) return;
     let alive = true;
+    const turn = accountTurn;
     services.auth
       .currentUser()
       .then((remote) => {
-        if (!alive) return;
+        // Signed in or out while this was on its way: that decision is the newer one.
+        if (!alive || turn !== accountTurn) return;
         const current = store.read();
         if (remote) {
           claimDrafts(remote.id);
@@ -108,6 +112,15 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   // The account's history, Barista problems and closed problems follow it to every
   // browser. Runs after a reload and after signing in, and only adds what is missing.
   const account = state.user && UUID_RE.test(state.user.id) ? state.user.id : null;
+  /**
+   * The actions below belong to the account that was signed in when the page got them. A
+   * judge run or a new problem can finish after that student signed out, and on a shared
+   * computer it would land, code included, in the next student's history.
+   */
+  const stillHere = useCallback(() => {
+    const id = store.read().user?.id;
+    return (id && UUID_RE.test(id) ? id : null) === account;
+  }, [account]);
   useEffect(() => {
     if (!ready || !account || !services.auth.isLive) return;
     void Promise.all([services.profile.load(), services.profile.loadBrewed(), services.profile.loadLocks()]).then(([data, brewed, locks]) => {
@@ -132,6 +145,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   }, [ready, account]);
 
   const setUser = useCallback((user: UserProfile | null) => {
+    accountTurn += 1;
     const before = store.read().user;
     if (user && UUID_RE.test(user.id)) claimDrafts(user.id);
     if (user && before && UUID_RE.test(before.id) && before.id !== user.id) {
@@ -143,10 +157,11 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     setState((s) => (s.user ? { ...s, user: { ...s.user, level, placedAt: new Date().toISOString() } } : s));
     // The level follows the account, not this browser.
     void services.profile.saveLevel(level).then((saved) => {
-      if (saved != null && saved !== level) setState((s) => (s.user ? { ...s, user: { ...s.user, level: saved } } : s));
+      if (saved != null && saved !== level && stillHere()) setState((s) => (s.user ? { ...s, user: { ...s.user, level: saved } } : s));
     });
-  }, []);
+  }, [stillHere]);
   const addSubmission = useCallback((sub: Submission): LevelAward | null => {
+    if (!stillHere()) return null;
     const before = store.read();
     const accepted = sub.result.verdict === "accepted";
     // A problem counts once: a second Accepted moves nothing.
@@ -175,8 +190,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     // A run the server already stored (submissionId) is not written twice.
     if (!sub.result.submissionId) void services.profile.saveSubmission(sub);
     return award;
-  }, []);
+  }, [stillHere]);
   const lockProblem = useCallback((problem: Problem, reason: string) => {
+    // Signing out leaves the page, and the guard reports that a moment later.
+    if (!stillHere()) return;
     const current = store.read();
     if (current.locks.some((l) => l.problemId === problem.id)) return;
     const at = new Date().toISOString();
@@ -198,9 +215,12 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       submissions: [failed, ...s.submissions].slice(0, 300),
     }));
     void services.profile.lockProblem(problem.id, reason);
-  }, []);
-  const addBrewed = useCallback((p: Problem) => setState((s) => ({ ...s, brewed: [p, ...s.brewed] })), []);
+  }, [stillHere]);
+  const addBrewed = useCallback((p: Problem) => {
+    if (stillHere()) setState((s) => ({ ...s, brewed: [p, ...s.brewed] }));
+  }, [stillHere]);
   const signOut = useCallback(() => {
+    accountTurn += 1;
     clearDrafts();
     setState(EMPTY);
   }, []);
