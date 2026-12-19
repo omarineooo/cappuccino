@@ -217,7 +217,7 @@ export function AuthView() {
         finish(await services.auth.verifySignInCode(pendingEmail, digits), null);
         return;
       }
-      const user = await services.auth.verifySignUpCode(pendingEmail, digits);
+      const user = await services.auth.verifySignUpCode(pendingEmail, digits, form.password);
       const handle = form.handle.trim();
       if (handle) void services.profile.saveCodeforces(handle, cf.rating);
       finish(user, cf.rating);

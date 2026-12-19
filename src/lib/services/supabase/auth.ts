@@ -7,6 +7,7 @@ import { USERNAME_RE } from "@/lib/username";
 import type { UserProfile } from "@/lib/types";
 import type { AuthService, OAuthProvider, SignUpInput, SignUpResult } from "../contracts";
 import { AuthError } from "../errors";
+import { passwordIsOurs, SIGNUP_COOKIE } from "@/lib/signup-key";
 import { mapProfileRow, mapUserFallback, type ProfileRow } from "./map";
 
 /**
@@ -117,6 +118,15 @@ async function recordLogin(method: "password" | "code" | "oauth"): Promise<void>
   }
 }
 
+/** Remembers this sign-up for a day, also for /auth/callback when the email carries a link. */
+function newSignupKey(): string {
+  const key = crypto.randomUUID();
+  document.cookie = `${SIGNUP_COOKIE}=${key}; path=/; max-age=86400; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
+  return key;
+}
+
+const signupKey = () => new RegExp(`(?:^|; )${SIGNUP_COOKIE}=([\\w-]+)`).exec(document.cookie)?.[1];
+
 /**
  * Where an emailed link lands. Supabase's default emails carry a link rather
  * than the 6-digit code (the code needs a custom template, which needs custom
@@ -160,6 +170,7 @@ export const supabaseAuth: AuthService = {
       options: {
         emailRedirectTo: emailRedirect(),
         data: {
+          signup_key: newSignupKey(),
           username,
           name: input.name.trim(),
           cf_handle: input.cfHandle?.trim() || null,
@@ -185,7 +196,7 @@ export const supabaseAuth: AuthService = {
     return { status: "verify", email };
   },
 
-  async verifySignUpCode(email, code) {
+  async verifySignUpCode(email, code, password) {
     const sb = requireClient();
     const token = code.replace(/\D/g, "");
 
@@ -196,6 +207,15 @@ export const supabaseAuth: AuthService = {
     });
     if (error) throw mapAuthError(error);
     if (!data.user) throw new AuthError("invalid_code");
+
+    if (!passwordIsOurs(data.user.user_metadata, signupKey())) {
+      // Somebody registered this address first: their password must not stay.
+      const { error: kept } = await sb.auth.updateUser({ password });
+      if (kept && kept.code !== "same_password") {
+        await sb.auth.signOut();
+        throw mapAuthError(kept);
+      }
+    }
 
     const row = await ensureProfile(data.user);
     await recordLogin("code");

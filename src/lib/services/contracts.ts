@@ -48,8 +48,11 @@ export interface AuthService {
   readonly requiresEmailCode: boolean;
   signIn(email: string, password: string): Promise<UserProfile>;
   signUp(input: SignUpInput): Promise<SignUpResult>;
-  /** Verifies the 6-digit code sent to the email after sign-up. */
-  verifySignUpCode(email: string, code: string): Promise<UserProfile>;
+  /**
+   * Verifies the 6-digit code sent to the email after sign-up. `password` is the one
+   * typed in the form: it replaces a stranger's when they registered the address first.
+   */
+  verifySignUpCode(email: string, code: string, password: string): Promise<UserProfile>;
   /** Sends a fresh code to the pending sign-up. */
   resendSignUpCode(email: string): Promise<void>;
   /**
