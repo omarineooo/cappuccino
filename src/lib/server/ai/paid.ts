@@ -28,7 +28,7 @@ const FILTER_TOKENS = 900;
  */
 export async function tutorAnswer(payer: Payer, { opening, turns, asked }: Chat, options: { signal: AbortSignal; totalMs?: number; onText: (text: string) => void }) {
   const maxTokens = 700;
-  const sources = await lookup(turns.at(-1)?.content ?? "", options.signal);
+  const sources = await lookup(turns.at(-1)?.content ?? "", payer.id, options.signal);
   const messages = [...opening, ...(sources.length ? [{ role: "user" as const, content: asReference(sources) }] : []), ...turns];
   const worst = messages.reduce((sum, m) => sum + estimateTokens(m.content), 0) + maxTokens + FILTER_TOKENS + estimateTokens(asked);
   const held = await reserve(createAdminClient(), payer.id, payer.address, worst);

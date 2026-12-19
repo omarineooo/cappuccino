@@ -18,11 +18,11 @@ export interface Source {
 }
 
 const SHELF_MS = 1_500;
-const WEB_MS = 2_500;
+const WEB_MS = 4_000;
 const MAX_TEXT = 1_100;
 
-/** Arabic names of things the articles call by their English names. */
-const ARABIC: [RegExp, string][] = [
+/** Things the articles call by another name, mostly from Arabic. */
+const NAMES: [RegExp, string][] = [
   [/بحث (ال)?ثنائي/, "binary search"],
   [/شجر[ةه] (ال)?(مقاطع|قطع)/, "segment tree"],
   [/(ال)?برمج[ةه] (ال)?ديناميكي[ةه]/, "dynamic programming"],
@@ -35,6 +35,7 @@ const ARABIC: [RegExp, string][] = [
   [/(ال)?[اأ]عداد (ال)?[اأ]ولي[ةه]/, "sieve of eratosthenes primality tests"],
   [/(ال)?قاسم (ال)?مشترك/, "euclidean algorithm greatest common divisor"],
   [/غربال/, "sieve of eratosthenes"],
+  [/union[- ]?find/i, "disjoint set union"],
 ];
 /** Short names used in every contest. */
 const SHORT: Record<string, string> = {
@@ -61,7 +62,7 @@ const words = (text: string) => (text.toLowerCase().normalize("NFKD").match(/[a-
 
 /** The technical words of a question, in English. Empty when there are none. */
 export function searchTerms(question: string): string {
-  const found = ARABIC.filter(([pattern]) => pattern.test(question)).map(([, english]) => english);
+  const found = NAMES.filter(([pattern]) => pattern.test(question)).map(([, english]) => english);
   const typed = (question.toLowerCase().match(/[a-z][a-z0-9-]+/g) ?? []).flatMap((w) => (Object.hasOwn(SHORT, w) ? [SHORT[w]] : STOP.has(w) ? [] : [w]));
   return [...new Set([...found, ...typed])].join(" ").slice(0, 160);
 }
@@ -141,9 +142,10 @@ const isConcept = (question: string, terms: string) => CONCEPT.test(question) &&
 const DAY = 86_400_000;
 const remembered = new Map<string, { sources: Source[]; until: number }>();
 
-async function cachedWeb(terms: string, signal: AbortSignal): Promise<Source[]> {
+async function cachedWeb(terms: string, asker: string, signal: AbortSignal): Promise<Source[]> {
   const hit = remembered.get(terms);
   if (hit && hit.until > Date.now()) return hit.sources;
+  if (rateLimit(`webuser:${asker}`, envLimit("AI_WEB_USER_DAILY_LIMIT", 20), DAY)) return [];
   // Ours to keep polite: one server, one address, for all students together.
   if (rateLimit("websearch", 10, 60_000) || rateLimit("websearchday", envLimit("AI_WEB_DAILY_LIMIT", 500), DAY)) return [];
   const sources = (await web(terms, signal)).slice(0, 2);
@@ -153,7 +155,7 @@ async function cachedWeb(terms: string, signal: AbortSignal): Promise<Source[]> 
 }
 
 /** At most three pieces for one question. Never throws. */
-export async function lookup(question: string, signal: AbortSignal): Promise<Source[]> {
+export async function lookup(question: string, asker: string, signal: AbortSignal): Promise<Source[]> {
   const terms = searchTerms(question);
   if (!terms) return [];
   try {
@@ -163,7 +165,7 @@ export async function lookup(question: string, signal: AbortSignal): Promise<Sou
     console.warn("[ai] shelf:", (error as Error).message);
   }
   try {
-    return isConcept(question, terms) ? await cachedWeb(terms, signal) : [];
+    return isConcept(question, terms) ? await cachedWeb(terms, asker, signal) : [];
   } catch (error) {
     console.warn("[ai] web search:", (error as Error).message);
     return [];

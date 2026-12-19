@@ -120,6 +120,14 @@ async function askOne(provider: Provider, messages: AiMessage[], options: AskOpt
 
   let text = "";
   let usage: Usage | undefined;
+  const cost = () => {
+    const ours = messages.reduce((sum, m) => sum + estimateTokens(m.content), 0);
+    // Cached tokens are the provider's own hidden prompt (Agnes adds about 4,100),
+    // but also our text when it is sent again: that part is charged every time.
+    const prompt = usage?.prompt_tokens ?? 0;
+    const input = Math.max(prompt - (usage?.prompt_tokens_details?.cached_tokens ?? 0), Math.min(prompt, ours));
+    return input + (usage?.completion_tokens ?? 0) || ours + estimateTokens(text);
+  };
   try {
     const response = await fetch(`${provider.url}/chat/completions`, {
       method: "POST",
@@ -174,18 +182,11 @@ async function askOne(provider: Provider, messages: AiMessage[], options: AskOpt
       }
     }
     if (!text.trim()) throw new Error("empty answer");
-    const ours = messages.reduce((sum, m) => sum + estimateTokens(m.content), 0);
-    // Cached tokens are the provider's own hidden prompt (Agnes adds about 4,100),
-    // but also our text when it is sent again: that part is charged every time.
-    const prompt = usage?.prompt_tokens ?? 0;
-    const input = Math.max(prompt - (usage?.prompt_tokens_details?.cached_tokens ?? 0), Math.min(prompt, ours));
-    const counted = input + (usage?.completion_tokens ?? 0);
-    const guess = ours + estimateTokens(text);
-    return { text, tokens: counted > 0 ? counted : guess, provider: provider.name };
+    return { text, tokens: cost(), provider: provider.name };
   } catch (error) {
     const reason = stop.signal.aborted ? stop.signal.reason : error;
-    // Nothing came back: nothing was spent. Otherwise charge a guess.
-    const spent = text ? messages.reduce((sum, m) => sum + estimateTokens(m.content), 0) + estimateTokens(text) : 0;
+    // Nothing came back, not even a bill: nothing was spent.
+    const spent = text || usage ? cost() : 0;
     throw Object.assign(reason instanceof Error ? reason : new Error(String(reason)), { spent });
   } finally {
     clearTimeout(first);
@@ -204,9 +205,10 @@ export async function ask(messages: AiMessage[], options: AskOptions): Promise<A
   let spent = 0;
 
   // Everybody resting: try anyway rather than refuse.
-  for (const provider of awake.length ? awake : order) {
+  const queue = (awake.length ? awake : order).map((provider) => ({ provider, think: options.think }));
+  for (const { provider, think } of queue) {
     try {
-      const answer = await askOne(provider, messages, options, streamed);
+      const answer = await askOne(provider, messages, { ...options, think }, streamed);
       resting.delete(provider.name);
       return { ...answer, tokens: answer.tokens + spent };
     } catch (error) {
@@ -217,7 +219,11 @@ export async function ask(messages: AiMessage[], options: AskOptions): Promise<A
       console.warn(`[ai] ${provider.name}: ${failure.status ? `HTTP ${failure.status}` : failure.message}`);
       if (options.sideJob) break;
       // A bad answer says nothing about the next one; only a bad connection does.
-      if (failure.status === undefined && /^(empty answer|answer too long)$/.test(failure.message)) continue;
+      if (failure.status === undefined && /^(empty answer|answer too long)$/.test(failure.message)) {
+        // It thought until its tokens ran out: once more, straight to the answer.
+        if (think && failure.message === "empty answer") queue.splice(queue.findIndex((q) => q.provider === provider) + 1, 0, { provider, think: false });
+        continue;
+      }
       resting.set(provider.name, Date.now() + (failure.status === 429 ? 60_000 : failure.message === "fetch failed" ? 15_000 : 300_000));
       if (streamed.any) break;
     }
