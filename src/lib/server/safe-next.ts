@@ -18,3 +18,6 @@ export function safeNext(value: string | null, fallback = "/dashboard"): string 
     return fallback;
   }
 }
+
+/** The cookie @supabase/ssr sets when a sign-in starts in this browser (newer versions add one per flow). */
+export const isVerifierCookie = (name: string): boolean => /^sb-.+-auth-token(-.+)?-code-verifier(\.\d+)?$/.test(name);
