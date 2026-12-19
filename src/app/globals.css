@@ -148,3 +148,18 @@ pre,
 html[data-hero-pinned] #after-hero {
   margin-top: calc(-1 * var(--hero-h, max(100svh, 620px)));
 }
+
+/* Team portraits: toned to espresso so the set reads as one; colour on hover,
+   focus, and always on touch screens (no hover to reveal it). */
+.portrait {
+  filter: grayscale(1) sepia(0.45) contrast(1.08) brightness(0.92);
+}
+.group:hover .portrait,
+.group:focus-within .portrait {
+  filter: none;
+}
+@media (hover: none) {
+  .portrait {
+    filter: none;
+  }
+}

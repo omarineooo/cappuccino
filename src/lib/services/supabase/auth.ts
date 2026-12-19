@@ -5,7 +5,7 @@ import { getSupabase } from "@/lib/supabase/client";
 import { deviceLabel } from "@/lib/supabase/device";
 import { USERNAME_RE } from "@/lib/username";
 import type { UserProfile } from "@/lib/types";
-import type { AuthService, SignUpInput, SignUpResult } from "../contracts";
+import type { AuthService, OAuthProvider, SignUpInput, SignUpResult } from "../contracts";
 import { AuthError } from "../errors";
 import { mapProfileRow, mapUserFallback, type ProfileRow } from "./map";
 
@@ -117,6 +117,15 @@ async function recordLogin(method: "password" | "code" | "oauth"): Promise<void>
   }
 }
 
+/**
+ * Where an emailed link lands. Supabase's default emails carry a link rather
+ * than the 6-digit code (the code needs a custom template, which needs custom
+ * SMTP): the link goes through /auth/callback, so either path signs in.
+ */
+function emailRedirect(): string | undefined {
+  return typeof window === "undefined" ? undefined : `${window.location.origin}/auth/callback?next=/dashboard`;
+}
+
 function toProfile(user: User, row: ProfileRow | null): UserProfile {
   return row ? { ...mapProfileRow(row), email: row.email ?? user.email ?? "" } : mapUserFallback(user);
 }
@@ -149,6 +158,7 @@ export const supabaseAuth: AuthService = {
       email,
       password: input.password,
       options: {
+        emailRedirectTo: emailRedirect(),
         data: {
           username,
           name: input.name.trim(),
@@ -194,7 +204,51 @@ export const supabaseAuth: AuthService = {
 
   async resendSignUpCode(email) {
     const sb = requireClient();
-    const { error } = await sb.auth.resend({ type: "signup", email: email.trim().toLowerCase() });
+    const { error } = await sb.auth.resend({
+      type: "signup",
+      email: email.trim().toLowerCase(),
+      options: { emailRedirectTo: emailRedirect() },
+    });
+    if (error) throw mapAuthError(error);
+  },
+
+  async sendSignInCode(email) {
+    const sb = requireClient();
+    // shouldCreateUser: false — a code is a way into an existing account, not a
+    // second sign-up path that skips the username.
+    const { error } = await sb.auth.signInWithOtp({
+      email: email.trim().toLowerCase(),
+      options: { shouldCreateUser: false, emailRedirectTo: emailRedirect() },
+    });
+    if (error) {
+      // Supabase answers an unknown address with "Signups not allowed for otp".
+      if (/signups? not allowed|user not found/i.test(error.message ?? "")) throw new AuthError("invalid_credentials", error.message);
+      throw mapAuthError(error);
+    }
+    return {};
+  },
+
+  async verifySignInCode(email, code) {
+    const sb = requireClient();
+    const { data, error } = await sb.auth.verifyOtp({
+      email: email.trim().toLowerCase(),
+      token: code.replace(/\D/g, ""),
+      type: "email",
+    });
+    if (error) throw mapAuthError(error);
+    if (!data.user) throw new AuthError("invalid_code");
+    const row = await ensureProfile(data.user);
+    await recordLogin("code");
+    return toProfile(data.user, row);
+  },
+
+  async signInWithProvider(provider: OAuthProvider, next = "/dashboard") {
+    const sb = requireClient();
+    const safeNext = next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
+    const { error } = await sb.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}` },
+    });
     if (error) throw mapAuthError(error);
   },
 

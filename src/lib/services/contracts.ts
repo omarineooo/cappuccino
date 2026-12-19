@@ -35,6 +35,9 @@ export interface SignUpInput {
  * Sign-up is two steps when the backend confirms emails: the account exists but
  * has no session until the 6-digit code is entered.
  */
+/** Sign-in providers offered next to email. */
+export type OAuthProvider = "google" | "github";
+
 export type SignUpResult = { status: "verify"; email: string } | { status: "signed_in"; user: UserProfile };
 
 export interface AuthService {
@@ -48,6 +51,15 @@ export interface AuthService {
   verifySignUpCode(email: string, code: string): Promise<UserProfile>;
   /** Sends a fresh code to the pending sign-up. */
   resendSignUpCode(email: string): Promise<void>;
+  /**
+   * Passwordless sign-in: emails a 6-digit code to an existing account.
+   * Returns the code itself only in demo mode, where no email can be sent.
+   */
+  sendSignInCode(email: string): Promise<{ demoCode?: string }>;
+  /** Signs in with the code from sendSignInCode. */
+  verifySignInCode(email: string, code: string): Promise<UserProfile>;
+  /** Leaves for the provider's consent page; the browser returns to /auth/callback. */
+  signInWithProvider(provider: OAuthProvider, next?: string): Promise<void>;
   /** False when the username is taken or does not fit the rules. */
   isUsernameAvailable(username: string): Promise<boolean>;
   /** The signed-in user, when a session survives a reload. Null otherwise. */
@@ -78,6 +90,10 @@ export interface ProfileService {
   updateName(name: string): Promise<boolean>;
   /** Stores the Codeforces handle and rating. False when nothing was written. */
   saveCodeforces(handle: string, rating: number | null): Promise<boolean>;
+  /** Closes a problem for this account after an anti-cheat violation. Never undone from a browser. */
+  lockProblem(problemId: string, reason: string): Promise<void>;
+  /** Problem ids closed for this account (empty without a backend). */
+  loadLocks(): Promise<string[]>;
 }
 
 export interface ProblemQuery {

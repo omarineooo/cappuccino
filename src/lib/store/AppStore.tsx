@@ -7,6 +7,7 @@ import { TOPICS } from "@/lib/data/topics";
 import { dayKey } from "@/lib/utils";
 import { createPersistentStore, useHydrated, useNowMinute } from "@/lib/persistent";
 import { services } from "@/lib/services";
+import { LEVEL_MAX, levelGain, type LevelAward } from "@/lib/level";
 
 /** Supabase user ids are uuids; demo ids are not, which tells a real session from a local one. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,9 +23,11 @@ interface PersistedState {
   submissions: Submission[];
   brewed: Problem[];
   solvedDays: string[];
+  /** Problems closed by the anti-cheat guard. They stay closed. */
+  locks: { problemId: string; reason: string; at: string }[];
 }
 
-const EMPTY: PersistedState = { user: null, submissions: [], brewed: [], solvedDays: [] };
+const EMPTY: PersistedState = { user: null, submissions: [], brewed: [], solvedDays: [], locks: [] };
 
 const store = createPersistentStore<PersistedState>("cappuccino.state.v1", EMPTY, (raw) => ({ ...EMPTY, ...JSON.parse(raw) }));
 const setState = store.set;
@@ -44,7 +47,10 @@ interface AppStoreValue extends PersistedState {
   ready: boolean;
   setUser: (u: UserProfile | null) => void;
   setLevel: (level: number) => void;
-  addSubmission: (s: Submission) => void;
+  /** Returns the level award when this is the first Accepted on the problem. */
+  addSubmission: (s: Submission) => LevelAward | null;
+  lockProblem: (problem: Problem, reason: string) => void;
+  lockedIds: Set<string>;
   addBrewed: (p: Problem) => void;
   signOut: () => void;
   // derived
@@ -90,6 +96,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         if (!alive) return;
         const current = store.read();
         if (remote) {
+          void services.profile.loadLocks().then((ids) => {
+            if (!ids.length) return;
+            setState((s) => {
+              const have = new Set(s.locks.map((l) => l.problemId));
+              const add = ids.filter((id) => !have.has(id)).map((problemId) => ({ problemId, reason: "server", at: "" }));
+              return add.length ? { ...s, locks: [...s.locks, ...add] } : s;
+            });
+          });
           if (current.user && UUID_RE.test(current.user.id) && current.user.id !== remote.id) {
             // Another account was used on this browser: none of its data carries over.
             clearDrafts();
@@ -115,17 +129,58 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     // The level follows the account, not this browser.
     void services.profile.saveLevel(level);
   }, []);
-  const addSubmission = useCallback((sub: Submission) => {
+  const addSubmission = useCallback((sub: Submission): LevelAward | null => {
+    const before = store.read();
+    const accepted = sub.result.verdict === "accepted";
+    // A problem counts once: a second Accepted moves nothing.
+    const firstSolve =
+      accepted && !before.submissions.some((s) => s.problemId === sub.problemId && s.result.verdict === "accepted");
+    let award: LevelAward | null = null;
+    if (firstSolve && before.user?.level != null) {
+      // The server's award wins when it judged and stored the run.
+      award =
+        sub.result.award ??
+        (() => {
+          const level = before.user!.level!;
+          const gained = levelGain(level, sub.rating, sub.source === "barista");
+          return { before: level, after: Math.min(LEVEL_MAX, level + gained), gained };
+        })();
+      if (award.gained <= 0) award = null;
+    }
+
     setState((s) => {
-      const solvedDays =
-        sub.result.verdict === "accepted" && !s.solvedDays.includes(dayKey())
-          ? [...s.solvedDays, dayKey()]
-          : s.solvedDays;
-      return { ...s, submissions: [sub, ...s.submissions].slice(0, 300), solvedDays };
+      const solvedDays = accepted && !s.solvedDays.includes(dayKey()) ? [...s.solvedDays, dayKey()] : s.solvedDays;
+      const user = award && s.user ? { ...s.user, level: award.after } : s.user;
+      return { ...s, user, submissions: [sub, ...s.submissions].slice(0, 300), solvedDays };
     });
     // Local history stays the source for this browser; the copy in Supabase is
     // what the profile page reads on any device.
-    void services.profile.saveSubmission(sub);
+    // A run the server already stored (submissionId) is not written twice.
+    if (!sub.result.submissionId) void services.profile.saveSubmission(sub);
+    return award;
+  }, []);
+  const lockProblem = useCallback((problem: Problem, reason: string) => {
+    const current = store.read();
+    if (current.locks.some((l) => l.problemId === problem.id)) return;
+    const at = new Date().toISOString();
+    // Counted as a failed attempt, so the history shows what happened.
+    const failed: Submission = {
+      id: `lock_${problem.id}_${Date.now()}`,
+      problemId: problem.id,
+      problemTitle: problem.title,
+      source: problem.source,
+      rating: problem.rating,
+      language: "cpp",
+      code: "",
+      result: { verdict: "wrong_answer", passedTests: 0, totalTests: 0, timeMs: 0, memoryKb: 0 },
+      createdAt: at,
+    };
+    setState((s) => ({
+      ...s,
+      locks: [...s.locks, { problemId: problem.id, reason, at }],
+      submissions: [failed, ...s.submissions].slice(0, 300),
+    }));
+    void services.profile.lockProblem(problem.id, reason);
   }, []);
   const addBrewed = useCallback((p: Problem) => setState((s) => ({ ...s, brewed: [p, ...s.brewed] })), []);
   const signOut = useCallback(() => {
@@ -152,6 +207,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       setUser,
       setLevel,
       addSubmission,
+      lockProblem,
+      lockedIds: new Set(state.locks.map((l) => l.problemId)),
       addBrewed,
       signOut,
       solvedIds,
@@ -161,7 +218,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       skills,
       findProblem: (id: string) => all.find((p) => p.id === id),
     };
-  }, [state, ready, today, minute, setUser, setLevel, addSubmission, addBrewed, signOut]);
+  }, [state, ready, today, minute, setUser, setLevel, addSubmission, lockProblem, addBrewed, signOut]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

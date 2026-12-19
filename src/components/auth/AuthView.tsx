@@ -12,12 +12,14 @@ import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { BrewingCup } from "@/components/widgets/BrewingCup";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
-import { AuthError, services } from "@/lib/services";
+import { AuthError, services, type OAuthProvider } from "@/lib/services";
 import { isValidUsername, normalizeUsername } from "@/lib/username";
 import { cn } from "@/lib/utils";
 
 type Mode = "signin" | "signup";
 type Step = "form" | "code";
+/** How an existing account signs in: a code emailed to it, or the password. */
+type Method = "code" | "password";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export function AuthView() {
@@ -27,9 +29,13 @@ export function AuthView() {
   const { setUser } = useApp();
   const [mode, setMode] = useState<Mode>(params.get("mode") === "signup" ? "signup" : "signin");
   const [step, setStep] = useState<Step>("form");
+  const [method, setMethod] = useState<Method>("code");
+  /** Which flow the code screen finishes: a new account, or a passwordless sign-in. */
+  const [codeFor, setCodeFor] = useState<"signup" | "signin">("signup");
+  const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
   const [form, setForm] = useState({ name: "", username: "", email: "", password: "", handle: "" });
   const [errors, setErrors] = useState<Partial<Record<keyof typeof form, string>>>({});
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(params.get("error") === "oauth" ? d.auth.errOAuth : null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [cf, setCf] = useState<{ state: "idle" | "checking" | "done" | "notfound"; rating: number | null }>({ state: "idle", rating: null });
@@ -64,7 +70,7 @@ export function AuthView() {
       case "email_exists":
         return d.auth.errEmailExists;
       case "invalid_credentials":
-        return d.auth.errCredentials;
+        return mode === "signin" && method === "code" ? d.auth.errNoAccount : d.auth.errCredentials;
       case "email_not_confirmed":
         return d.auth.errEmailNotConfirmed;
       case "invalid_code":
@@ -88,7 +94,7 @@ export function AuthView() {
     if (mode === "signup" && !form.name.trim()) er.name = d.auth.errName;
     if (mode === "signup" && !isValidUsername(form.username)) er.username = d.auth.errUsername;
     if (!EMAIL_RE.test(form.email.trim())) er.email = d.auth.errEmail;
-    if (form.password.length < 8) er.password = d.auth.errPassword;
+    if ((mode === "signup" || method === "password") && form.password.length < 8) er.password = d.auth.errPassword;
     setErrors(er);
     return Object.keys(er).length === 0;
   };
@@ -162,6 +168,7 @@ export function AuthView() {
 
         if (result.status === "verify") {
           setPendingEmail(result.email);
+          setCodeFor("signup");
           setStep("code");
           setResendIn(60);
           setCode("");
@@ -172,6 +179,17 @@ export function AuthView() {
       } else {
         if (!validate()) {
           requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus());
+          return;
+        }
+        if (method === "code") {
+          const email = form.email.trim().toLowerCase();
+          const sent = await services.auth.sendSignInCode(email);
+          setPendingEmail(email);
+          setCodeFor("signin");
+          setStep("code");
+          setResendIn(60);
+          setCode("");
+          setNotice(sent.demoCode ? d.auth.demoCode.replace("{code}", sent.demoCode) : null);
           return;
         }
         const user = await services.auth.signIn(form.email.trim(), form.password);
@@ -195,6 +213,10 @@ export function AuthView() {
     setFormError(null);
     setBusy(true);
     try {
+      if (codeFor === "signin") {
+        finish(await services.auth.verifySignInCode(pendingEmail, digits), null);
+        return;
+      }
       const user = await services.auth.verifySignUpCode(pendingEmail, digits);
       const handle = form.handle.trim();
       if (handle) void services.profile.saveCodeforces(handle, cf.rating);
@@ -211,14 +233,29 @@ export function AuthView() {
     setFormError(null);
     setBusy(true);
     try {
-      await services.auth.resendSignUpCode(pendingEmail);
+      let demo: string | undefined;
+      if (codeFor === "signin") demo = (await services.auth.sendSignInCode(pendingEmail)).demoCode;
+      else await services.auth.resendSignUpCode(pendingEmail);
       setResendIn(60);
       setCode("");
-      setNotice(d.auth.codeSent);
+      setNotice(demo ? d.auth.demoCode.replace("{code}", demo) : d.auth.codeSent);
     } catch (error) {
       setFormError(messageFor(error));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const oauth = async (provider: OAuthProvider) => {
+    if (oauthBusy) return;
+    setFormError(null);
+    setOauthBusy(provider);
+    try {
+      await services.auth.signInWithProvider(provider);
+      // The browser is on its way to the provider; keep the spinner until it leaves.
+    } catch (error) {
+      setFormError(messageFor(error));
+      setOauthBusy(null);
     }
   };
 
@@ -343,6 +380,54 @@ export function AuthView() {
             </form>
           ) : (
             <form onSubmit={submit} noValidate className="mt-8 space-y-4">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(["google", "github"] as const).map((p) => (
+                  <motion.button
+                    key={p}
+                    type="button"
+                    onClick={() => oauth(p)}
+                    disabled={!!oauthBusy}
+                    whileHover={{ y: -2 }}
+                    whileTap={{ scale: 0.97 }}
+                    className="inline-flex h-12 items-center justify-center gap-2.5 rounded-full border border-espresso/12 bg-white/60 px-4 text-sm font-semibold text-espresso transition-colors hover:border-espresso/25 hover:bg-white disabled:opacity-60"
+                  >
+                    {oauthBusy === p ? <Loader2 className="size-4 animate-spin" aria-hidden /> : p === "google" ? <GoogleMark /> : <GithubMark />}
+                    {p === "google" ? d.auth.withGoogle : d.auth.withGithub}
+                  </motion.button>
+                ))}
+              </div>
+              <div className="flex items-center gap-3 py-1 text-xs font-medium text-muted" aria-hidden>
+                <span className="h-px flex-1 bg-espresso/10" />
+                {d.auth.or}
+                <span className="h-px flex-1 bg-espresso/10" />
+              </div>
+
+              {mode === "signin" && (
+                <div className="flex gap-1 rounded-full bg-crema-2 p-1 text-sm" role="radiogroup" aria-label={d.auth.signInTab}>
+                  {(["code", "password"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      role="radio"
+                      aria-checked={method === m}
+                      onClick={() => {
+                        setMethod(m);
+                        setErrors({});
+                        setFormError(null);
+                      }}
+                      className={cn(
+                        "relative h-9 flex-1 rounded-full font-semibold transition-colors",
+                        method === m ? "text-espresso" : "text-muted hover:text-espresso",
+                      )}
+                    >
+                      {method === m && (
+                        <motion.span layoutId="auth-method" className="absolute inset-0 rounded-full bg-crema shadow-[var(--shadow-soft)]" transition={{ type: "spring", stiffness: 420, damping: 34 }} />
+                      )}
+                      <span className="relative">{m === "code" ? d.auth.methodCode : d.auth.methodPassword}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
               <AnimatePresence initial={false}>
                 {mode === "signup" && (
                   <motion.div
@@ -394,15 +479,19 @@ export function AuthView() {
                 )}
               </AnimatePresence>
               <Field label={d.auth.email} type="email" autoComplete="email" inputMode="email" dir="ltr" value={form.email} onChange={set("email")} error={errors.email} />
-              <Field
-                label={d.auth.password}
-                type="password"
-                autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                dir="ltr"
-                value={form.password}
-                onChange={set("password")}
-                error={errors.password}
-              />
+              {mode === "signin" && method === "code" ? (
+                <p className="text-sm text-muted">{d.auth.codeHelp}</p>
+              ) : (
+                <Field
+                  label={d.auth.password}
+                  type="password"
+                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                  dir="ltr"
+                  value={form.password}
+                  onChange={set("password")}
+                  error={errors.password}
+                />
+              )}
               <AnimatePresence initial={false}>
                 {mode === "signup" && (
                   <motion.div
@@ -453,7 +542,7 @@ export function AuthView() {
 
               <Button type="submit" size="lg" className="mt-2 w-full" disabled={busy}>
                 {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
-                {mode === "signup" ? d.auth.submitUp : d.auth.submitIn}
+                {mode === "signup" ? d.auth.submitUp : method === "code" ? d.auth.sendCode : d.auth.submitIn}
               </Button>
             </form>
           )}
@@ -462,5 +551,24 @@ export function AuthView() {
         </div>
       </main>
     </div>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-[18px]" aria-hidden>
+      <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5a5.6 5.6 0 0 1-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.7Z" />
+      <path fill="#34A853" d="M12 24c3.2 0 6-1.1 7.9-2.9l-3.9-3c-1 .7-2.4 1.1-4 1.1-3.1 0-5.7-2.1-6.6-4.9h-4v3.1A12 12 0 0 0 12 24Z" />
+      <path fill="#FBBC05" d="M5.4 14.3a7.2 7.2 0 0 1 0-4.6V6.6h-4a12 12 0 0 0 0 10.8l4-3.1Z" />
+      <path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4A12 12 0 0 0 1.4 6.6l4 3.1c.9-2.8 3.5-4.9 6.6-4.9Z" />
+    </svg>
+  );
+}
+
+function GithubMark() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-[18px]" fill="currentColor" aria-hidden>
+      <path d="M12 .3a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.2c-3.3.7-4-1.4-4-1.4-.6-1.4-1.4-1.8-1.4-1.8-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .3Z" />
+    </svg>
   );
 }

@@ -4,10 +4,11 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeft, MessageCircle, Play, RotateCcw, Send, TriangleAlert } from "lucide-react";
+import { ArrowLeft, Lock, MessageCircle, Play, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
 import type { JudgeResult, Language, Problem } from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
+import { useHydrated } from "@/lib/persistent";
 import { services } from "@/lib/services";
 import { diagnose } from "@/lib/diagnosis";
 import { ARABIC_RE, cn, uid } from "@/lib/utils";
@@ -17,6 +18,10 @@ import { VerdictPanel, type JudgeState } from "./VerdictPanel";
 import { ChatPanel } from "./ChatPanel";
 import { clearCode, clearVerdict, readCode, readVerdict, writeCode, writeVerdict, type StoredVerdict } from "@/lib/storage/drafts";
 import { LANGUAGES, STARTER } from "./starter";
+import { LevelUp } from "./LevelUp";
+import { BaristaFab } from "@/components/barista/BaristaFab";
+import { takeAbandonedSolve, useSolveGuard, type Violation } from "@/lib/useSolveGuard";
+import type { LevelAward } from "@/lib/level";
 
 const CodeEditor = dynamic(() => import("./CodeEditor"), {
   ssr: false,
@@ -37,8 +42,9 @@ export function SolveWorkspace({
   backHref?: string;
 }) {
   const { d } = useI18n();
-  const { addSubmission } = useApp();
+  const { addSubmission, lockProblem, lockedIds, solvedIds, locks, findProblem } = useApp();
   const placement = mode === "placement";
+
   const [lang, setLang] = useState<Language>("cpp");
   // null = not loaded yet: the saved draft (or starter) is read on demand on the client
   const [code, setCode] = useState<string | null>(null);
@@ -48,13 +54,39 @@ export function SolveWorkspace({
   const [chatOpen, setChatOpen] = useState(false);
   const [seed, setSeed] = useState<{ id: number; text: string } | null>(null);
   const [lastResult, setLastResult] = useState<JudgeResult | undefined>(undefined);
-  /** The verdict of the last run on this problem, read back from storage. */
-  const [saved, setSaved] = useState<StoredVerdict | null>(null);
+  /** The verdict of the last run on this problem: a fresh run, or the stored one. */
+  const [savedOverride, setSaved] = useState<StoredVerdict | null | undefined>(undefined);
+  // Read only once hydrated: the server has no storage, so the first paint shows no verdict.
+  const hydrated = useHydrated();
+  const saved = savedOverride !== undefined ? savedOverride : hydrated ? readVerdict(problem.id) : null;
+  const [award, setAward] = useState<LevelAward | null>(null);
+  const [started, setStarted] = useState(false);
+  const locked = !placement && lockedIds.has(problem.id);
+  // A problem solved before is free practice; everything else is proctored.
+  const proctored = !placement && !solvedIds.has(problem.id);
+  const armed = proctored && started && !locked;
 
-  // Read after mount: the server has no storage, so the first paint shows no verdict.
+  const onViolation = useCallback(
+    (v: Violation) => {
+      lockProblem(problem, v);
+      setChatOpen(false);
+    },
+    [lockProblem, problem],
+  );
+  const releaseGuard = useSolveGuard(problem.id, armed, onViolation);
+
+  // A reload or a closed tab in the middle of a solve closes that problem.
   useEffect(() => {
-    setSaved(readVerdict(problem.id));
-  }, [problem.id]);
+    if (placement) return;
+    const abandoned = takeAbandonedSolve();
+    if (!abandoned) return;
+    const target =
+      abandoned === problem.id
+        ? problem
+        : (findProblem(abandoned) ?? { ...problem, id: abandoned, title: abandoned, rating: 0, source: "codeforces" as const });
+    lockProblem(target, "reload");
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page load
+  }, []);
 
   // The placement test always starts from clean starter code
   const loadDraft = (l: Language) => (!placement && readCode(problem.id, l)) || STARTER[l];
@@ -120,10 +152,12 @@ export function SolveWorkspace({
     setSaved(record);
 
     if (judgeMode === "full") {
+      // Solved: the guard switches off on purpose, not because the page was left.
+      if (result.verdict === "accepted") releaseGuard();
       // Placement attempts measure the level; they are not practice, so they stay
       // out of history, stats, the skill map and the streak.
       if (!placement) {
-        addSubmission({
+        const gained = addSubmission({
           id: result.submissionId ?? uid("sub"),
           problemId: problem.id,
           problemTitle: problem.title,
@@ -135,6 +169,7 @@ export function SolveWorkspace({
           diagnosis,
           createdAt: new Date().toISOString(),
         });
+        if (gained) setAward(gained);
       }
       onJudged?.(result);
     }
@@ -156,8 +191,87 @@ export function SolveWorkspace({
     setCode(STARTER[lang]);
   };
 
+  if (locked) {
+    const reason = locks.find((l) => l.problemId === problem.id)?.reason ?? "server";
+    return (
+      <div className="flex min-h-[70svh] items-center justify-center px-5 py-16">
+        <motion.div
+          initial={{ y: 24, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          transition={{ type: "spring", stiffness: 220, damping: 24 }}
+          className="w-full max-w-md rounded-[28px] bg-night p-8 text-center text-crema shadow-[var(--shadow-lift)]"
+          role="alert"
+        >
+          <motion.span
+            className="mx-auto flex size-16 items-center justify-center rounded-full bg-bad-dark/15 text-bad-dark"
+            initial={{ rotate: -12, scale: 0.6 }}
+            animate={{ rotate: 0, scale: 1 }}
+            transition={{ type: "spring", stiffness: 300, damping: 14, delay: 0.1 }}
+          >
+            <Lock className="size-7" aria-hidden />
+          </motion.span>
+          <h1 className="display mt-5 text-3xl">{d.guard.lockedTitle}</h1>
+          <p className="mt-3 text-crema/75">{d.guard.lockedDesc}</p>
+          <p className="mt-5 inline-flex rounded-full bg-crema/8 px-4 py-2 text-sm">
+            <span className="text-crema/60">{d.guard.reason}:</span>&nbsp;
+            <span className="font-semibold">{d.guard.reasons[reason as keyof typeof d.guard.reasons] ?? d.guard.reasons.server}</span>
+          </p>
+          <div className="mt-7">
+            <Link
+              href={backHref ?? "/problems"}
+              className="inline-flex h-12 items-center justify-center rounded-full bg-crema px-6 font-semibold text-espresso transition-transform hover:scale-[1.02] active:scale-95"
+            >
+              {d.guard.pick}
+            </Link>
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
+
   return (
-    <div className={cn("lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]", placement ? "lg:h-[calc(100svh-132px)]" : "lg:h-[calc(100svh-64px)]")}>
+    <div className={cn("relative lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]", placement ? "lg:h-[calc(100svh-132px)]" : "lg:h-[calc(100svh-64px)]")}>
+      {proctored && !started && (
+        <div className="absolute inset-0 z-30 flex items-start justify-center bg-crema/70 px-5 pt-[12svh] backdrop-blur-md lg:items-center lg:pt-0">
+          <motion.div
+            initial={{ y: 24, opacity: 0, scale: 0.97 }}
+            animate={{ y: 0, opacity: 1, scale: 1 }}
+            transition={{ type: "spring", stiffness: 240, damping: 24 }}
+            className="w-full max-w-md rounded-[28px] bg-night p-7 text-crema shadow-[var(--shadow-lift)]"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={`guard-${problem.id}`}
+          >
+            <span className="flex size-12 items-center justify-center rounded-full bg-caramel/15 text-caramel">
+              <ShieldCheck className="size-6" aria-hidden />
+            </span>
+            <h2 id={`guard-${problem.id}`} className="display mt-4 text-2xl">
+              {problem.title}
+            </h2>
+            <p className="mt-1 text-sm font-semibold text-caramel">{d.guard.title}</p>
+            <p className="mt-4 text-sm text-crema/75">{d.guard.lead}</p>
+            <ul className="mt-3 space-y-2 text-sm">
+              {d.guard.rules.map((rule) => (
+                <li key={rule} className="flex items-start gap-2">
+                  <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-bad-dark" aria-hidden />
+                  {rule}
+                </li>
+              ))}
+            </ul>
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <Button variant="cream" onClick={() => setStarted(true)} autoFocus>
+                {d.guard.start}
+              </Button>
+              {backHref && (
+                <Link href={backHref} className="text-sm font-medium text-crema/70 transition-colors hover:text-crema">
+                  {backHref.startsWith("/barista") ? d.solve.backBarista : d.solve.back}
+                </Link>
+              )}
+            </div>
+          </motion.div>
+        </div>
+      )}
+
       {/* Mobile tabs */}
       <div className="sticky top-16 z-20 flex gap-1 border-b border-espresso/8 bg-crema/95 p-2 backdrop-blur lg:hidden" role="tablist">
         {(["statement", "code"] as const).map((t) => (
@@ -177,7 +291,7 @@ export function SolveWorkspace({
 
       {/* Statement */}
       <section
-        className={cn("overflow-y-auto px-5 py-6 sm:px-8 lg:block lg:py-8", tab === "statement" ? "block" : "hidden", placement && "proctored")}
+        className={cn("overflow-y-auto px-5 py-6 sm:px-8 lg:block lg:py-8", tab === "statement" ? "block" : "hidden", (placement || armed) && "proctored")}
         aria-label={d.solve.statement}
         onCopy={placement ? (e) => e.preventDefault() : undefined}
         onContextMenu={placement ? (e) => e.preventDefault() : undefined}
@@ -230,6 +344,21 @@ export function SolveWorkspace({
               {d.solve.chat}
             </button>
           )}
+          {armed && (
+            <motion.span
+              initial={{ scale: 0.8, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="inline-flex items-center gap-2 rounded-full bg-bad-dark/12 px-3 py-1.5 text-xs font-semibold text-bad-dark"
+              role="status"
+              title={d.guard.active}
+            >
+              <span className="relative flex size-2">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-bad-dark opacity-75" />
+                <span className="relative inline-flex size-2 rounded-full bg-bad-dark" />
+              </span>
+              <span className="hidden xl:inline">{d.guard.active}</span>
+            </motion.span>
+          )}
           <div className="ms-auto flex gap-2">
             <Button variant="ghost-light" size="sm" onClick={() => run("samples")} disabled={running}>
               <Play className="size-3.5" aria-hidden />
@@ -262,7 +391,7 @@ export function SolveWorkspace({
             value={source}
             onChange={onChange}
             language={lang}
-            blockPaste={placement}
+            blockPaste={placement || armed}
             onBlockedAction={onBlockedAction}
             ariaLabel={d.solve.editor}
           />
@@ -272,18 +401,9 @@ export function SolveWorkspace({
       </section>
 
       {/* Barista is reachable from anywhere on this page, not only from Discuss. */}
-      {!placement && !chatOpen && (
-        <button
-          type="button"
-          onClick={() => setChatOpen(true)}
-          className="fixed bottom-5 end-5 z-40 inline-flex items-center gap-2 rounded-full bg-espresso px-4 py-3 text-sm font-semibold text-crema shadow-[var(--shadow-lift)] transition-transform hover:scale-[1.03] active:scale-95 lg:bottom-6 lg:end-6"
-          aria-label={d.solve.baristaOpen}
-          title={d.solve.baristaOpen}
-        >
-          <MessageCircle className="size-5" aria-hidden />
-          <span className="hidden sm:inline">{d.chat.title}</span>
-        </button>
-      )}
+      {!placement && !chatOpen && <BaristaFab onClick={() => setChatOpen(true)} />}
+
+      <LevelUp award={award} onClose={() => setAward(null)} nextHref={backHref ?? "/problems"} />
 
       {!placement && (
         <ChatPanel

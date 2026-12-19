@@ -53,6 +53,8 @@ export function LandingNav() {
   const links = [
     { href: "/problems", label: d.nav.problems },
     { href: "/barista", label: d.nav.barista },
+    { href: "/icpc", label: d.nav.icpc },
+    { href: "/about", label: d.nav.about },
   ];
 
   return (

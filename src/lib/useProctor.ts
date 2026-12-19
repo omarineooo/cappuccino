@@ -10,7 +10,13 @@ import type { ProctorEvent } from "@/lib/types";
  * What it CANNOT do: block OS screenshots or stop a phone from switching apps.
  * Those are only detected (when the page loses visibility) and reported.
  */
-export function useProctor(active: boolean) {
+export function useProctor(active: boolean, onViolation?: (type: ProctorEvent["type"]) => void) {
+  // Latest callback without re-subscribing every listener on each render.
+  const violation = useRef(onViolation);
+  useEffect(() => {
+    violation.current = onViolation;
+  }, [onViolation]);
+
   const [events, setEvents] = useState<ProctorEvent[]>([]);
   const [leaves, setLeaves] = useState(0);
   const [warning, setWarning] = useState(false);
@@ -25,6 +31,7 @@ export function useProctor(active: boolean) {
       if (away.current) return; // one "leave" per trip away from the page
       away.current = true;
       log(type);
+      violation.current?.(type);
       setLeaves((n) => n + 1);
     },
     [log],
@@ -45,6 +52,8 @@ export function useProctor(active: boolean) {
     const onClipboard = (e: ClipboardEvent) => {
       e.preventDefault();
       log(e.type as "copy" | "paste" | "cut");
+      violation.current?.(e.type as "copy" | "paste" | "cut");
+      setWarning(true);
     };
     const onContext = (e: MouseEvent) => {
       e.preventDefault();
@@ -53,7 +62,13 @@ export function useProctor(active: boolean) {
     const onKey = (e: KeyboardEvent) => {
       // PrintScreen, and the Windows / macOS screenshot shortcuts when the browser receives them
       const shot = e.key === "PrintScreen" || (e.shiftKey && (e.metaKey || e.ctrlKey) && ["s", "S", "3", "4", "5"].includes(e.key));
-      if (shot) log("screenshot_key");
+      const devtools = e.key === "F12" || ((e.ctrlKey || e.metaKey) && e.shiftKey && ["i", "I", "j", "J", "c", "C"].includes(e.key));
+      if (shot || devtools) {
+        e.preventDefault();
+        log("screenshot_key");
+        violation.current?.("screenshot_key");
+        setWarning(true);
+      }
     };
     const onFullscreen = () => {
       if (!document.fullscreenElement) log("fullscreen_exit");

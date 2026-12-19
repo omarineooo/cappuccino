@@ -12,6 +12,9 @@ export { mockAi } from "./ai";
  * Replace with Supabase Auth (already implemented in ../supabase/auth.ts and
  * picked automatically once the env vars are set).
  */
+/** Codes "sent" in demo mode, by email. */
+const demoCodes = new Map<string, string>();
+
 export const mockAuth: AuthService = {
   isLive: false,
   requiresEmailCode: false,
@@ -35,6 +38,26 @@ export const mockAuth: AuthService = {
         joinedAt: new Date().toISOString(),
       },
     };
+  },
+
+  /** Demo: the code cannot be emailed, so it comes back to be shown on screen. */
+  async sendSignInCode(email) {
+    await sleep(500);
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    demoCodes.set(email.trim().toLowerCase(), code);
+    return { demoCode: code };
+  },
+
+  async verifySignInCode(email, code) {
+    await sleep(500);
+    const key = email.trim().toLowerCase();
+    if (demoCodes.get(key) !== code.replace(/\D/g, "")) throw new AuthError("invalid_code");
+    demoCodes.delete(key);
+    return { id: uid("user"), name: key.split("@")[0], email: key, level: null, joinedAt: new Date().toISOString() };
+  },
+
+  async signInWithProvider() {
+    throw new AuthError("not_configured", "Demo mode has no OAuth providers");
   },
 
   async verifySignUpCode() {
@@ -69,6 +92,10 @@ export const mockProfile: ProfileService = {
   },
   async saveSubmission() {},
   async saveLevel() {},
+  async lockProblem() {},
+  async loadLocks() {
+    return [];
+  },
   async updateName() {
     return false;
   },

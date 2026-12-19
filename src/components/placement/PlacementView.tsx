@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "motion/react";
 import { Check, Eye, Maximize, ShieldAlert, X } from "lucide-react";
 import type { JudgeResult } from "@/lib/types";
@@ -30,7 +30,11 @@ export function PlacementView() {
   const [solved, setSolved] = useState<[boolean | null, boolean | null]>([null, null]);
   const [active, setActive] = useState(0);
   const [banner, setBanner] = useState<string | null>(null);
-  const proctor = useProctor(phase === "test");
+  /** Set when the guard closed a round, so the result says why it ended. */
+  const [guardClosed, setGuardClosed] = useState(false);
+  // Strict: the first violation closes this round's open problems as wrong.
+  const failRoundRef = useRef<() => void>(() => {});
+  const proctor = useProctor(phase === "test", () => failRoundRef.current());
   const flagged = proctor.leaves >= FLAG_AFTER;
 
   const pair = useMemo(() => placementPair(state.currentRating), [state.currentRating]);
@@ -40,6 +44,7 @@ export function PlacementView() {
     setState(startPlacement(user?.cfRating ?? null));
     setSolved([null, null]);
     setActive(0);
+    setGuardClosed(false);
     setPhase("test");
     await proctor.requestFullscreen();
   };
@@ -67,6 +72,22 @@ export function PlacementView() {
     setSolved([null, null]);
     setActive(0);
   };
+
+  const failRound = () => {
+    setGuardClosed(true);
+    const result = nextPlacement(state, [solved[0] === true, solved[1] === true], [pair[0].rating, pair[1].rating]);
+    setState(result);
+    setSolved([null, null]);
+    setActive(0);
+    if (result.finished) {
+      setLevel(result.level!);
+      setPhase("result");
+      proctor.exitFullscreen();
+    }
+  };
+  useEffect(() => {
+    failRoundRef.current = failRound;
+  });
 
   // A guest who finishes keeps the level in their local profile
   useEffect(() => {
@@ -217,6 +238,15 @@ export function PlacementView() {
             transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
             className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-5 py-16 text-center"
           >
+            {guardClosed && (
+              <p role="alert" className="mb-8 flex max-w-md items-start gap-2 rounded-2xl bg-bad/10 px-4 py-3 text-start text-sm text-bad">
+                <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>
+                  <b className="block">{d.placement.warnTitle}</b>
+                  {d.placement.warnDesc}
+                </span>
+              </p>
+            )}
             <TodaysCup filled className="h-36 w-auto" />
             <p className="mt-6 font-semibold text-mocha">{d.placement.resultTitle}</p>
             <LevelReveal level={state.level} />

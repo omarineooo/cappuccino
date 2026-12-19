@@ -140,6 +140,21 @@ create table if not exists public.submissions (
 create index if not exists submissions_user_time_idx
   on public.submissions (user_id, created_at desc);
 
+-- Projects created from an early draft have id as uuid (with a uuid default)
+-- and the key on id alone. The app writes text ids ("run_…", "sub_…") and the
+-- browser's insert names (user_id, id) as its conflict target: make both work
+-- without touching a row.
+do $$
+begin
+  if (select data_type from information_schema.columns
+      where table_schema = 'public' and table_name = 'submissions' and column_name = 'id') = 'uuid' then
+    alter table public.submissions alter column id drop default;
+    alter table public.submissions alter column id type text using id::text;
+  end if;
+end
+$$;
+create unique index if not exists submissions_user_id_id_key on public.submissions (user_id, id);
+
 alter table public.submissions enable row level security;
 
 drop policy if exists "submissions: read own" on public.submissions;
@@ -339,7 +354,10 @@ grant select on public.profiles, public.login_events, public.submissions to auth
 
 -- email is written by the sign-up trigger only.
 grant insert (id, username, name, cf_handle) on public.profiles to authenticated;
-grant update (name, cf_handle, cf_rating, level, placed_at) on public.profiles to authenticated;
+-- level, placed_at and cf_rating are never written by a browser: the level moves
+-- through set_placement_level() (once) and award_solve() (server only), and the
+-- Codeforces rating through /api/codeforces/link, which looks it up itself.
+grant update (name) on public.profiles to authenticated;
 
 -- ip, user_agent and occurred_at are facts only the server can state.
 grant insert (user_id, method, device) on public.login_events to authenticated;
@@ -426,7 +444,118 @@ alter table public.submissions add constraint submissions_limits check (
   and char_length(problem_id) <= 64
   and char_length(problem_title) <= 300
   and source in ('codeforces', 'barista')
-  and language in ('cpp', 'python', 'java')
+  and language in ('cpp', 'c', 'python', 'java', 'javascript', 'go', 'rust', 'kotlin', 'csharp')
   and verdict in ('accepted', 'wrong_answer', 'time_limit', 'memory_limit', 'runtime_error', 'compilation_error')
   and (code is null or octet_length(code) <= 64000)
 ) not valid;
+
+-- ---------------------------------------------------------------------------
+-- 9. Levels, first solves and anti-cheat locks
+-- ---------------------------------------------------------------------------
+
+-- One row per problem a user has solved. The primary key is what makes a
+-- problem count once: solving it again changes nothing.
+create table if not exists public.solved_problems (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  problem_id text not null,
+  rating integer not null default 0,
+  gained integer not null default 0,
+  solved_at timestamptz not null default now(),
+  primary key (user_id, problem_id)
+);
+
+alter table public.solved_problems enable row level security;
+drop policy if exists "solved_problems: read own" on public.solved_problems;
+create policy "solved_problems: read own" on public.solved_problems
+  for select to authenticated using (auth.uid() = user_id);
+revoke all on public.solved_problems from anon, authenticated;
+grant select on public.solved_problems to authenticated;
+grant all on public.solved_problems to service_role;
+
+-- A problem closed for a user because the anti-cheat guard fired. The judge
+-- refuses runs on a locked problem, so reopening the tab does not help.
+create table if not exists public.problem_locks (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  problem_id text not null,
+  reason text not null,
+  locked_at timestamptz not null default now(),
+  primary key (user_id, problem_id)
+);
+
+alter table public.problem_locks enable row level security;
+drop policy if exists "problem_locks: read own" on public.problem_locks;
+create policy "problem_locks: read own" on public.problem_locks
+  for select to authenticated using (auth.uid() = user_id);
+-- A user may lock a problem for themselves (the guard runs in their browser),
+-- never unlock one: there is no update or delete grant.
+drop policy if exists "problem_locks: insert own" on public.problem_locks;
+create policy "problem_locks: insert own" on public.problem_locks
+  for insert to authenticated with check (auth.uid() = user_id);
+revoke all on public.problem_locks from anon, authenticated;
+grant select on public.problem_locks to authenticated;
+grant insert (user_id, problem_id, reason) on public.problem_locks to authenticated;
+grant all on public.problem_locks to service_role;
+
+alter table public.problem_locks drop constraint if exists problem_locks_limits;
+alter table public.problem_locks add constraint problem_locks_limits check (
+  char_length(problem_id) <= 64 and char_length(reason) <= 40
+) not valid;
+
+-- How much a first solve moves the level. Harder than you: more. Far easier: a little.
+create or replace function public.level_gain(p_level integer, p_rating integer, p_barista boolean)
+returns integer language sql immutable set search_path = '' as $$
+  select case
+    when p_rating < p_level - 300 then 2
+    else greatest(5, least(60, round(15 + (p_rating - p_level) * 0.15)::integer))
+  end / (case when p_barista then 2 else 1 end)
+$$;
+
+-- The placement test sets the first level, once. Retaking it needs the server.
+create or replace function public.set_placement_level(p_level integer)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare
+  v_level integer := greatest(800, least(2400, p_level));
+begin
+  update public.profiles
+     set level = v_level, placed_at = now()
+   where id = auth.uid() and placed_at is null;
+  if not found then
+    raise exception 'level already set' using errcode = '42501';
+  end if;
+  return v_level;
+end
+$$;
+
+revoke all on function public.set_placement_level(integer) from public, anon;
+grant execute on function public.set_placement_level(integer) to authenticated;
+
+-- Called by /api/judge (service role) after a verified Accepted. Returns the
+-- level before and after; gained = 0 when the problem was already solved.
+create or replace function public.award_solve(p_user uuid, p_problem text, p_rating integer, p_barista boolean)
+returns table (level_before integer, level_after integer, gained integer)
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_before integer;
+  v_gain integer;
+begin
+  select coalesce(p.level, 800) into v_before from public.profiles p where p.id = p_user for update;
+  if v_before is null then
+    return;
+  end if;
+  v_gain := public.level_gain(v_before, coalesce(p_rating, 800), p_barista);
+  insert into public.solved_problems (user_id, problem_id, rating, gained)
+  values (p_user, p_problem, coalesce(p_rating, 0), v_gain)
+  on conflict do nothing;
+  if not found then
+    return query select v_before, v_before, 0;
+    return;
+  end if;
+  update public.profiles set level = least(3500, v_before + v_gain) where id = p_user;
+  return query select v_before, least(3500, v_before + v_gain), v_gain;
+end
+$$;
+
+revoke all on function public.award_solve(uuid, text, integer, boolean) from public, anon, authenticated;
+grant execute on function public.award_solve(uuid, text, integer, boolean) to service_role;
+revoke all on function public.level_gain(integer, integer, boolean) from public, anon;
+grant execute on function public.level_gain(integer, integer, boolean) to authenticated, service_role;

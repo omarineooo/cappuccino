@@ -84,7 +84,7 @@ const VERDICTS: Verdict[] = [
   "compilation_error",
 ];
 
-const LANGUAGES: Language[] = ["cpp", "python", "java"];
+const LANGUAGES: Language[] = ["cpp", "c", "python", "java", "javascript", "go", "rust", "kotlin", "csharp"];
 
 export function mapSubmissionRow(row: SubmissionRow): Submission {
   const verdict = VERDICTS.includes(row.verdict as Verdict) ? (row.verdict as Verdict) : "wrong_answer";

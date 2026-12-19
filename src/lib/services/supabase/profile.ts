@@ -99,7 +99,8 @@ export const supabaseProfile: ProfileService = {
     if (!userId) return;
 
     try {
-      await sb.from("profiles").update({ level, placed_at: new Date().toISOString() }).eq("id", userId);
+      // Once per account: later moves come from the server on a first Accepted.
+      await sb.rpc("set_placement_level", { p_level: Math.round(level) });
     } catch {
       /* best effort */
     }
@@ -122,21 +123,44 @@ export const supabaseProfile: ProfileService = {
     }
   },
 
-  /** False when nothing was written, so the page can say the link is local only. */
-  async saveCodeforces(handle: string, rating: number | null): Promise<boolean> {
-    const sb = getSupabase();
-    if (!sb) return false;
-    const userId = await currentUserId();
-    if (!userId) return false;
-
+  /**
+   * False when nothing was written, so the page can say the link is local only.
+   * The server looks the rating up itself: a browser never states its own rating.
+   */
+  async saveCodeforces(handle: string): Promise<boolean> {
+    if (!getSupabase()) return false;
     try {
-      const { error } = await sb
-        .from("profiles")
-        .update({ cf_handle: handle || null, cf_rating: rating })
-        .eq("id", userId);
-      return !error;
+      const response = await fetch("/api/codeforces/link", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ handle }),
+      });
+      return response.ok;
     } catch {
       return false;
+    }
+  },
+
+  async lockProblem(problemId: string, reason: string): Promise<void> {
+    const sb = getSupabase();
+    if (!sb) return;
+    const userId = await currentUserId();
+    if (!userId) return;
+    try {
+      await sb.from("problem_locks").insert({ user_id: userId, problem_id: problemId.slice(0, 64), reason: reason.slice(0, 40) });
+    } catch {
+      /* the local lock still holds on this browser */
+    }
+  },
+
+  async loadLocks(): Promise<string[]> {
+    const sb = getSupabase();
+    if (!sb) return [];
+    try {
+      const { data } = await sb.from("problem_locks").select("problem_id");
+      return (data ?? []).map((row: { problem_id: string }) => row.problem_id);
+    } catch {
+      return [];
     }
   },
 };

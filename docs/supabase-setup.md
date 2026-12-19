@@ -31,7 +31,10 @@ Supabase dashboard → **SQL Editor** → paste the whole of `supabase/schema.sq
 
 It creates `profiles` (unique username), `login_events`, `submissions`, the
 sign-up trigger and the `username_available()` helper, and enables RLS so a user
-can only read their own rows.
+can only read their own rows. Section 9 adds `solved_problems` (a problem counts
+once), `problem_locks` (anti-cheat), `set_placement_level()` (the placement
+level, once) and `award_solve()` (level gain after a verified Accepted, called by
+the server only).
 
 ## 3. Make the 6-digit code actually arrive
 
@@ -54,6 +57,29 @@ Three settings in **Authentication**:
    custom SMTP under **Project Settings → Authentication → SMTP** (Resend,
    Brevo, or a Gmail app password all work) and set the sender name to
    Cappuccino.
+4. **Emails → Magic link or OTP**: the same `{{ .Token }}` line, so "Sign in
+   with an email code" gets a number too. Until you have custom SMTP the
+   templates cannot be edited: the default email then carries a link instead,
+   and that works as well — it goes through `/auth/callback` and signs in.
+5. **URL Configuration → Redirect URLs**: add `http://localhost:3000/**` and
+   your production address (`https://your-domain/**`). Without it, Google,
+   GitHub and email links fall back to the Site URL and lose the next page.
+
+## 3b. Google and GitHub sign-in
+
+The callback for both providers is
+`https://<project-ref>.supabase.co/auth/v1/callback` (shown on each provider's
+page in **Sign In / Providers**).
+
+- **GitHub**: github.com → Settings → Developer settings → OAuth Apps → New.
+  Homepage `http://localhost:3000`, callback the URL above. Paste the Client ID
+  and a new Client Secret into **Sign In / Providers → GitHub** and enable it.
+- **Google**: console.cloud.google.com → APIs & Services → Credentials →
+  Create OAuth client ID (Web application). Authorized redirect URI: the URL
+  above. Paste the Client ID and Secret into **Sign In / Providers → Google**.
+
+The app sends the student back through `/auth/callback`, which trades the code
+for a session and records the sign-in.
 
 ## 4. Try it
 

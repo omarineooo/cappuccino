@@ -8,6 +8,12 @@ import { tags as t } from "@lezer/highlight";
 import { cpp } from "@codemirror/lang-cpp";
 import { python } from "@codemirror/lang-python";
 import { java } from "@codemirror/lang-java";
+import { javascript } from "@codemirror/lang-javascript";
+import { rust } from "@codemirror/lang-rust";
+import { StreamLanguage } from "@codemirror/language";
+import type { Extension } from "@codemirror/state";
+import { go } from "@codemirror/legacy-modes/mode/go";
+import { c as cMode, csharp, kotlin } from "@codemirror/legacy-modes/mode/clike";
 import type { Language } from "@/lib/types";
 
 /** Night editor theme built from the brand palette. */
@@ -39,6 +45,29 @@ const highlight = HighlightStyle.define([
   { tag: [t.processingInstruction, t.meta], color: "#d5aa83" },
 ]);
 
+function languageSupport(language: Language): Extension {
+  switch (language) {
+    case "python":
+      return python();
+    case "java":
+      return java();
+    case "javascript":
+      return javascript();
+    case "rust":
+      return rust();
+    case "go":
+      return StreamLanguage.define(go);
+    case "c":
+      return StreamLanguage.define(cMode);
+    case "kotlin":
+      return StreamLanguage.define(kotlin);
+    case "csharp":
+      return StreamLanguage.define(csharp);
+    default:
+      return cpp();
+  }
+}
+
 export default function CodeEditor({
   value,
   onChange,
@@ -55,7 +84,7 @@ export default function CodeEditor({
   ariaLabel: string;
 }) {
   const extensions = useMemo(() => {
-    const lang = language === "cpp" ? cpp() : language === "python" ? python() : java();
+    const lang = languageSupport(language);
     const ext = [lang, theme, syntaxHighlighting(highlight), EditorView.lineWrapping, EditorView.contentAttributes.of({ "aria-label": ariaLabel })];
     if (blockPaste) {
       ext.push(

@@ -5,7 +5,7 @@
  * - Verdict: the Judge0 status mapped to Codeforces-style verdicts.
  */
 
-export type Language = "cpp" | "python" | "java";
+export type Language = "cpp" | "c" | "python" | "java" | "javascript" | "go" | "rust" | "kotlin" | "csharp";
 
 export type TopicId =
   | "implementation"
@@ -70,6 +70,8 @@ export interface JudgeResult {
   compileOutput?: string;
   /** Set when the server already stored this run, so it is not stored twice. */
   submissionId?: string;
+  /** Set by the server on a first verified Accepted: the level it moved. */
+  award?: { before: number; after: number; gained: number };
 }
 
 export interface Diagnosis {

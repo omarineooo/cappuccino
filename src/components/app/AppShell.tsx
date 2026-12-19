@@ -32,7 +32,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-3 focus:rounded-md focus:bg-caramel focus:px-3 focus:py-2">
           {d.nav.skip}
         </a>
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:gap-4 sm:px-6">
           <Link href="/" aria-label={d.nav.home} className="shrink-0">
             <Logo />
           </Link>
@@ -88,7 +88,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {(user.username || user.name || user.email || "?").trim().charAt(0).toUpperCase()}
               </Link>
             )}
-            <LocaleToggle className="hover:bg-crema-2" />
+            <LocaleToggle compact className="hover:bg-crema-2" />
             {user ? (
               <button
                 type="button"
