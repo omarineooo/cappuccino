@@ -91,7 +91,9 @@ export const mockProfile: ProfileService = {
     return null;
   },
   async saveSubmission() {},
-  async saveLevel() {},
+  async saveLevel() {
+    return null;
+  },
   async lockProblem() {},
   async loadLocks() {
     return [];

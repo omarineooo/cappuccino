@@ -2,7 +2,14 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { clientIp } from "@/lib/server/limits";
+import { safeNext } from "@/lib/server/safe-next";
 import { deviceLabel } from "@/lib/supabase/device";
+
+/**
+ * A path only, never a host: behind a proxy the server's own idea of its address
+ * is "localhost:3000", and a student must not be sent there.
+ */
+const goTo = (path: string) => new NextResponse(null, { status: 307, headers: { location: path } });
 
 /**
  * Google / GitHub return here with ?code=… after consent. The code is traded for
@@ -11,21 +18,19 @@ import { deviceLabel } from "@/lib/supabase/device";
  * an error flag, never to a blank page.
  */
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = request.nextUrl;
+  const { searchParams } = request.nextUrl;
   const code = searchParams.get("code");
   // Email links from a template that uses {{ .TokenHash }} arrive this way instead.
   const tokenHash = searchParams.get("token_hash");
   const otpType = searchParams.get("type");
-  const nextParam = searchParams.get("next") ?? "/dashboard";
-  // Only same-site paths: "//evil.com" or "https://…" would be an open redirect.
-  const next = nextParam.startsWith("/") && !nextParam.startsWith("//") && !nextParam.startsWith("/\\") ? nextParam : "/dashboard";
+  const next = safeNext(searchParams.get("next"));
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-  const fail = NextResponse.redirect(new URL("/auth?error=oauth", origin));
+  const fail = goTo("/auth?error=oauth");
   if (!url || !key || (!code && !tokenHash)) return fail;
 
-  const response = NextResponse.redirect(new URL(next, origin));
+  const response = goTo(next);
   const supabase = createServerClient(url, key, {
     cookies: {
       getAll() {

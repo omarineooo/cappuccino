@@ -510,18 +510,37 @@ returns integer language sql immutable set search_path = '' as $$
   end / (case when p_barista then 2 else 1 end)
 $$;
 
--- The placement test sets the first level, once. Retaking it needs the server.
+-- What the judge accepted during the placement test. Written by /api/judge only.
+create table if not exists public.placement_solves (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  problem_id text not null,
+  rating integer not null,
+  primary key (user_id, problem_id)
+);
+alter table public.placement_solves enable row level security;
+revoke all on public.placement_solves from anon, authenticated;
+grant all on public.placement_solves to service_role;
+
+-- The placement test sets the first level, once. The test itself runs in the
+-- browser, so its answer is only a request: the level cannot pass what the judge
+-- accepted. Both problems of the last round solved = the harder one + 100.
 create or replace function public.set_placement_level(p_level integer)
 returns integer language plpgsql security definer set search_path = '' as $$
 declare
-  v_level integer := greatest(800, least(2400, p_level));
+  v_best integer;
+  v_count integer;
+  v_level integer;
 begin
+  select max(rating), count(*) into v_best, v_count from public.placement_solves where user_id = auth.uid();
+  v_level := least(p_level, 2400, coalesce(v_best, 800) + case when v_count >= 2 then 100 else 0 end);
+  v_level := greatest(800, v_level);
   update public.profiles
      set level = v_level, placed_at = now()
    where id = auth.uid() and placed_at is null;
   if not found then
     raise exception 'level already set' using errcode = '42501';
   end if;
+  delete from public.placement_solves where user_id = auth.uid();
   return v_level;
 end
 $$;
@@ -559,3 +578,19 @@ revoke all on function public.award_solve(uuid, text, integer, boolean) from pub
 grant execute on function public.award_solve(uuid, text, integer, boolean) to service_role;
 revoke all on function public.level_gain(integer, integer, boolean) from public, anon;
 grant execute on function public.level_gain(integer, integer, boolean) to authenticated, service_role;
+
+-- The guard in the browser may lock, but not fill the disk.
+create or replace function public.limit_problem_locks()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('problem_locks:' || new.user_id::text, 0));
+  if (select count(*) from public.problem_locks where user_id = new.user_id) >= 3000 then
+    raise exception 'too many locks' using errcode = '54000';
+  end if;
+  return new;
+end
+$$;
+drop trigger if exists problem_locks_limit on public.problem_locks;
+create trigger problem_locks_limit before insert on public.problem_locks
+  for each row execute function public.limit_problem_locks();
+revoke all on function public.limit_problem_locks() from public, anon, authenticated;

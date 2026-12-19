@@ -69,7 +69,7 @@ export const mockAi: AiService = {
     }
     const make = TEMPLATES[topic] ?? fallback;
     return {
-      id: uid("brew"),
+      id: uid("brew").replace("_", "-"), // the judge accepts "brew-" ids
       source: "barista",
       rating,
       tags: [topic],

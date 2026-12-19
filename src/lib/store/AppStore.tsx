@@ -134,7 +134,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const setLevel = useCallback((level: number) => {
     setState((s) => (s.user ? { ...s, user: { ...s.user, level, placedAt: new Date().toISOString() } } : s));
     // The level follows the account, not this browser.
-    void services.profile.saveLevel(level);
+    void services.profile.saveLevel(level).then((saved) => {
+      if (saved != null && saved !== level) setState((s) => (s.user ? { ...s, user: { ...s.user, level: saved } } : s));
+    });
   }, []);
   const addSubmission = useCallback((sub: Submission): LevelAward | null => {
     const before = store.read();
