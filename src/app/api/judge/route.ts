@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getProblem } from "@/lib/data/problems";
+import { bundledTests, type BundledTest } from "@/lib/server/bundled-tests";
 import { requireUser, tooMany } from "@/lib/server/guard";
 import { DEFAULT_LANGUAGE_IDS, outputMatches, runCode } from "@/lib/server/judge0";
 import { judge0Endpoint } from "@/lib/server/judge0-endpoint";
@@ -57,10 +58,7 @@ const JUDGE_FAULT_BY_STATUS: Record<number, string> = {
   14: "The judge could not run the compiled program. That is a judge setup problem, not your code.",
 };
 
-interface TestCase {
-  input: string;
-  output: string;
-}
+type TestCase = BundledTest;
 
 interface JudgeProblem {
   id: string;
@@ -151,7 +149,9 @@ async function loadTests(problem: JudgeProblem, mode: "samples" | "full"): Promi
     const hidden = toTests(data);
     if (hidden.length) return { tests: hidden, hidden: true };
   }
-  return { tests: problem.samples, hidden: false };
+  const bundled = problem.source !== "barista" ? bundledTests(problem.id) : [];
+  if (mode === "full" && bundled.length) return { tests: bundled, hidden: true };
+  return { tests: problem.samples.map((sample) => bundled.find((test) => test.input === sample.input) ?? sample), hidden: false };
 }
 
 /**
@@ -302,7 +302,8 @@ export async function POST(request: Request) {
             code,
             language,
             stdin: tests[index].input,
-            expected: tests[index].output,
+            // Many right answers: Judge0 only runs the program, our checker decides.
+            expected: tests[index].check ? undefined : tests[index].output,
             timeLimitSec: problem.timeLimitSec,
             memoryLimitMb: problem.memoryLimitMb,
           },
@@ -340,7 +341,7 @@ export async function POST(request: Request) {
             compileOutput = (run.compile_output || run.message || "Compilation failed.").slice(0, 4000);
             break judging;
           }
-          if (outcome === "accepted" && !outputMatches(run.stdout, tests[index].output)) {
+          if (outcome === "accepted" && !(tests[index].check?.(run.stdout ?? "") ?? outputMatches(run.stdout, tests[index].output))) {
             verdict = "wrong_answer";
             failedTest = index + 1;
             break judging;
