@@ -91,7 +91,7 @@ export function PlacementView() {
 
   // A guest who finishes keeps the level in their local profile
   useEffect(() => {
-    if (phase === "result" && state.level != null && user && user.level !== state.level) setLevel(state.level);
+    if (phase === "result" && state.level != null && user && user.level == null) setLevel(state.level);
   }, [phase, state.level, user, setLevel]);
 
   return (

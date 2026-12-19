@@ -92,17 +92,15 @@ export const supabaseProfile: ProfileService = {
     }
   },
 
-  async saveLevel(level: number): Promise<void> {
+  async saveLevel(level: number): Promise<number | null> {
     const sb = getSupabase();
-    if (!sb) return;
-    const userId = await currentUserId();
-    if (!userId) return;
-
+    if (!sb || !(await currentUserId())) return null;
     try {
       // Once per account: later moves come from the server on a first Accepted.
-      await sb.rpc("set_placement_level", { p_level: Math.round(level) });
+      const { data } = await sb.rpc("set_placement_level", { p_level: Math.round(level) });
+      return typeof data === "number" ? data : null;
     } catch {
-      /* best effort */
+      return null; // best effort
     }
   },
 

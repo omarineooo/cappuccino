@@ -85,7 +85,8 @@ export interface ProfileService {
   /** Best effort: silently does nothing without a session. */
   saveSubmission(sub: Submission): Promise<void>;
   /** Stores the placement level on the account, so it follows the user. */
-  saveLevel(level: number): Promise<void>;
+  /** Returns the level the server accepted, which can be lower. Null when nothing was stored. */
+  saveLevel(level: number): Promise<number | null>;
   /** Renames the account (display name only, never the username). */
   updateName(name: string): Promise<boolean>;
   /** Stores the Codeforces handle and rating. False when nothing was written. */
