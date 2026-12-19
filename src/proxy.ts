@@ -32,12 +32,15 @@ export async function proxy(request: NextRequest) {
       getAll() {
         return request.cookies.getAll();
       },
-      setAll(cookiesToSet) {
+      setAll(cookiesToSet, headers) {
         // The refreshed tokens have to reach both the request (so this render
         // sees them) and the browser (so the next request does).
         cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
         response = NextResponse.next({ request });
         cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options));
+        // Pages are static, so Next marks them "keep for a year in shared caches". With a
+        // session in the answer, a cache would hand this account to the next visitor.
+        Object.entries(headers).forEach(([name, value]) => response.headers.set(name, value));
       },
     },
   });
@@ -64,6 +67,7 @@ export async function proxy(request: NextRequest) {
     const away = NextResponse.redirect(redirect);
     // Keep whatever the session check changed (e.g. cleared an expired cookie).
     response.cookies.getAll().forEach((cookie) => away.cookies.set(cookie));
+    away.headers.set("cache-control", "private, no-store");
     return away;
   }
 

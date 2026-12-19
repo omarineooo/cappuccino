@@ -12,7 +12,7 @@ import { authAttempt } from "@/lib/server/auth-attempts";
  * A path only, never a host: behind a proxy the server's own idea of its address
  * is "localhost:3000", and a student must not be sent there.
  */
-const goTo = (path: string) => new NextResponse(null, { status: 307, headers: { location: path } });
+const goTo = (path: string) => new NextResponse(null, { status: 307, headers: { location: path, "cache-control": "private, no-store" } });
 
 /**
  * Google / GitHub return here with ?code=… after consent. The code is traded for
