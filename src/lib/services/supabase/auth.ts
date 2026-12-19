@@ -138,6 +138,14 @@ function emailRedirect(): string | undefined {
   return typeof window === "undefined" ? undefined : `${window.location.origin}/auth/callback?next=/dashboard`;
 }
 
+/** Deletes the session cookies (sb-<project>-auth-token, .0, .1 …) without asking the server. */
+function forgetSession(): void {
+  for (const cookie of document.cookie.split("; ")) {
+    const name = cookie.split("=", 1)[0];
+    if (/^sb-.+-auth-token/.test(name)) document.cookie = `${name}=; path=/; max-age=0`;
+  }
+}
+
 function toProfile(user: User, row: ProfileRow | null): UserProfile {
   return row ? { ...mapProfileRow(row), email: row.email ?? user.email ?? "" } : mapUserFallback(user);
 }
@@ -329,6 +337,12 @@ export const supabaseAuth: AuthService = {
   async signOut() {
     const sb = getSupabase();
     if (!sb) return;
-    await sb.auth.signOut();
+    // Supabase keeps the session in this browser when its server does not answer. On a
+    // shared computer the next student would then be inside this account.
+    const asked = await Promise.race([
+      sb.auth.signOut().catch((error: unknown) => ({ error })),
+      new Promise<{ error: unknown }>((resolve) => setTimeout(() => resolve({ error: "timeout" }), 5_000)),
+    ]);
+    if (asked.error) forgetSession();
   },
 };
