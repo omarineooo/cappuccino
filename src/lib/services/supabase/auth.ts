@@ -8,7 +8,7 @@ import { USERNAME_RE } from "@/lib/username";
 import type { UserProfile } from "@/lib/types";
 import type { AuthService, OAuthProvider, SignUpInput, SignUpResult } from "../contracts";
 import { AuthError } from "../errors";
-import { passwordIsOurs, SIGNUP_COOKIE } from "@/lib/signup-key";
+import { detailsToClaim, packSignupForm, passwordIsOurs, SIGNUP_COOKIE, SIGNUP_FORM_COOKIE, type SignupForm } from "@/lib/signup-key";
 import { mapProfileRow, mapUserFallback, type ProfileRow } from "./map";
 
 /**
@@ -120,14 +120,34 @@ async function recordLogin(method: "password" | "code" | "oauth"): Promise<void>
   }
 }
 
-/** Remembers this sign-up for a day, also for /auth/callback when the email carries a link. */
-function newSignupKey(): string {
+function setCookie(name: string, value: string, maxAge: number): void {
+  document.cookie = `${name}=${value}; path=/; max-age=${maxAge}; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
+}
+
+const readCookie = (name: string) => new RegExp(`(?:^|; )${name}=([^;]+)`).exec(document.cookie)?.[1];
+
+/** Remembers this sign-up, also for /auth/callback when the email carries a link. */
+function rememberSignup(form: SignupForm): string {
   const key = crypto.randomUUID();
-  document.cookie = `${SIGNUP_COOKIE}=${key}; path=/; max-age=86400; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
+  setCookie(SIGNUP_COOKIE, key, 86_400);
+  // Shorter: it names the student, and computers are shared.
+  setCookie(SIGNUP_FORM_COOKIE, packSignupForm(form), 7_200);
   return key;
 }
 
-const signupKey = () => new RegExp(`(?:^|; )${SIGNUP_COOKIE}=([\\w-]+)`).exec(document.cookie)?.[1];
+const signupKey = () => readCookie(SIGNUP_COOKIE);
+
+/**
+ * Puts the student's own name and username on an account that somebody else registered
+ * first. Never throws: the student is in, and the name can be changed in the profile.
+ */
+async function claimDetails(user: User): Promise<void> {
+  const typed = detailsToClaim(user, signupKey(), readCookie(SIGNUP_FORM_COOKIE));
+  setCookie(SIGNUP_FORM_COOKIE, "", 0);
+  if (!typed) return;
+  const { error } = await requireClient().rpc("claim_profile", { p_username: typed.username, p_name: typed.name });
+  if (error) console.warn("[auth] sign-up details not saved", error.code);
+}
 
 /**
  * Where an emailed link lands. Supabase's default emails carry a link rather
@@ -181,7 +201,7 @@ export const supabaseAuth: AuthService = {
         captchaToken: await captchaToken(),
         emailRedirectTo: emailRedirect(),
         data: {
-          signup_key: newSignupKey(),
+          signup_key: rememberSignup({ email, username, name: input.name.trim() }),
           username,
           name: input.name.trim(),
           cf_handle: input.cfHandle?.trim() || null,
@@ -226,7 +246,10 @@ export const supabaseAuth: AuthService = {
         await sb.auth.signOut();
         throw mapAuthError(kept);
       }
+      // A new password closes the stranger's sessions by itself; an unchanged one does not.
+      if (kept) await sb.auth.signOut({ scope: "others" });
     }
+    await claimDetails(data.user);
 
     const row = await ensureProfile(data.user);
     await recordLogin("code");
@@ -268,6 +291,7 @@ export const supabaseAuth: AuthService = {
     });
     if (error) throw mapAuthError(error);
     if (!data.user) throw new AuthError("invalid_code");
+    await claimDetails(data.user);
     const row = await ensureProfile(data.user);
     await recordLogin("code");
     return toProfile(data.user, row);
