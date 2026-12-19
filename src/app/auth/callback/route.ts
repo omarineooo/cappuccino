@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { clientIp } from "@/lib/server/limits";
-import { safeNext } from "@/lib/server/safe-next";
+import { isVerifierCookie, safeNext } from "@/lib/server/safe-next";
 import { deviceLabel } from "@/lib/supabase/device";
 
 /**
@@ -30,6 +30,12 @@ export async function GET(request: NextRequest) {
   const fail = goTo("/auth?error=oauth");
   if (!url || !key || (!code && !tokenHash)) return fail;
 
+  // A token_hash works in any browser, so somebody could send a link that signs a
+  // student in to the sender's account. Accept it only where a sign-in was started:
+  // that leaves the PKCE verifier cookie, which ?code= needs as well.
+  const started = request.cookies.getAll().filter(({ name }) => isVerifierCookie(name));
+  if (!code && !started.length) return fail;
+
   const response = goTo(next);
   const supabase = createServerClient(url, key, {
     cookies: {
@@ -49,6 +55,8 @@ export async function GET(request: NextRequest) {
       ? await supabase.auth.verifyOtp({ token_hash: tokenHash!, type: otpType as "signup" | "magiclink" | "email" | "recovery" | "invite" | "email_change" })
       : { data: { user: null }, error: new Error("bad link") };
   if (error || !data.user) return fail;
+  // One start, one sign-in: verifyOtp does not use the verifier up.
+  if (!code) started.forEach(({ name }) => response.cookies.delete(name));
 
   // Sign-in history, like the email paths. Best effort: never blocks the login.
   const admin = createAdminClient();
