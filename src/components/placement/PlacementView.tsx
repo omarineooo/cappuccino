@@ -89,6 +89,9 @@ export function PlacementView() {
     failRoundRef.current = failRound;
   });
 
+  // The account's level is the server's decision; this page only shows it.
+  const savedLevel = user?.level ?? state.level;
+
   // A guest who finishes keeps the level in their local profile
   useEffect(() => {
     if (phase === "result" && state.level != null && user && user.level == null) setLevel(state.level);
@@ -229,7 +232,7 @@ export function PlacementView() {
           </motion.main>
         )}
 
-        {phase === "result" && state.level != null && (
+        {phase === "result" && savedLevel != null && (
           <motion.main
             key="result"
             id="main"
@@ -249,8 +252,8 @@ export function PlacementView() {
             )}
             <TodaysCup filled className="h-36 w-auto" />
             <p className="mt-6 font-semibold text-mocha">{d.placement.resultTitle}</p>
-            <LevelReveal level={state.level} />
-            <p className="mt-2 text-xl font-semibold">{d.ranks[rankFor(state.level).key]}</p>
+            <LevelReveal level={savedLevel} />
+            <p className="mt-2 text-xl font-semibold">{d.ranks[rankFor(savedLevel).key]}</p>
             <p className="mt-3 text-muted">{d.placement.resultDesc}</p>
             <div className="mt-6 flex flex-wrap justify-center gap-2" dir="ltr">
               {state.rounds.map((r) => (
