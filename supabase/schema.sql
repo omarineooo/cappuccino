@@ -363,14 +363,14 @@ declare
   v_bytes bigint;
   v_recent bigint;
 begin
-  if new.verified then return new; end if;  -- judged by the server, limited there
   -- One insert at a time per user, so parallel requests cannot slip past the count.
   perform pg_advisory_xact_lock(hashtextextended('submissions:' || new.user_id::text, 0));
   select count(*), coalesce(sum(octet_length(code)), 0),
          count(*) filter (where received_at > now() - interval '1 hour')
     into v_total, v_bytes, v_recent
     from public.submissions where user_id = new.user_id;
-  if v_total >= 5000 or v_bytes + coalesce(octet_length(new.code), 0) > 20000000 or v_recent >= 200 then
+  if v_total >= 5000 or v_bytes + coalesce(octet_length(new.code), 0) > 20000000 
+     or (not new.verified and v_recent >= 200) then  -- the server limits its own pace
     raise exception 'too many submissions' using errcode = '54000';
   end if;
   return new;

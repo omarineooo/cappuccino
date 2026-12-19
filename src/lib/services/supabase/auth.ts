@@ -240,7 +240,7 @@ export const supabaseAuth: AuthService = {
     const { error: verifyError } = await sb.auth.signInWithPassword({ email, password: currentPassword });
     if (verifyError) throw mapAuthError(verifyError);
 
-    const { error } = await sb.auth.updateUser({ password: newPassword });
+    const { error } = await sb.auth.updateUser({ password: newPassword, current_password: currentPassword });
     if (error) throw mapAuthError(error);
   },
 

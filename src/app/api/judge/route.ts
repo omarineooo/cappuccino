@@ -387,8 +387,9 @@ export async function POST(request: Request) {
       passedTests: passed,
       totalTests: tests.length,
       failedTest,
-      timeMs,
-      memoryKb,
+      // Exact usage on a failed hidden test says something about that test's input.
+      timeMs: hidden && verdict !== "accepted" ? 0 : timeMs,
+      memoryKb: hidden && verdict !== "accepted" ? 0 : memoryKb,
       ...(compileOutput ? { compileOutput } : {}),
     };
 
