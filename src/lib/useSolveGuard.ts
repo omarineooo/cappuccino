@@ -80,6 +80,8 @@ export function useSolveGuard(problemId: string, armed: boolean, onViolation: (v
     writeMark({ problemId, loadId: LOAD_ID });
 
     let fired = false;
+    // After signing out, report.current already belongs to the next account.
+    const reportAsStarted = report.current;
     const fire = (v: Violation) => {
       if (fired || released.current) return;
       fired = true;
@@ -146,7 +148,7 @@ export function useSolveGuard(problemId: string, armed: boolean, onViolation: (v
       pendingLeave = setTimeout(() => {
         pendingLeave = null;
         writeMark(null);
-        report.current("leave");
+        reportAsStarted("leave");
       }, 120);
     };
   }, [armed, problemId]);
