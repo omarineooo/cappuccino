@@ -4,7 +4,7 @@
  *
  *   node --env-file=.env.local scripts/build-problems.mjs --count 20
  *   node --env-file=.env.local scripts/build-problems.mjs --topic dp --rating 1400
- *   node --env-file=.env.local scripts/build-problems.mjs --skill security/reverse-engineering --count 5
+ *   node --env-file=.env.local scripts/build-problems.mjs --skill web/backend --count 5
  *     (a focus of the learning paths, or one skill id)
  *   add --dry to see the problems without storing them
  *

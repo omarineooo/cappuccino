@@ -10,23 +10,12 @@ export interface Focus {
 export interface Field {
   id: string;
   name: Localized;
-  /** One short line, e.g. "Break it, then protect it". */
+  /** One short line, e.g. "Teach machines to learn from data". */
   line: Localized;
   focuses: Focus[];
 }
 
 export const FIELDS: Field[] = [
-  {
-    id: "security",
-    name: { en: "Cybersecurity", ar: "الأمن السيبراني" },
-    line: { en: "Understand how things break, then protect them.", ar: "افهم كيف تُكسر الأنظمة، ثم احمها." },
-    focuses: [
-      { id: "reverse-engineering", name: { en: "Reverse engineering", ar: "الهندسة العكسية" } },
-      { id: "cryptography", name: { en: "Cryptography", ar: "التشفير" } },
-      { id: "web-security", name: { en: "Web security", ar: "أمن الويب" } },
-      { id: "forensics", name: { en: "Digital forensics", ar: "التحقيق الجنائي الرقمي" } },
-    ],
-  },
   {
     id: "ai",
     name: { en: "Artificial intelligence", ar: "الذكاء الاصطناعي" },

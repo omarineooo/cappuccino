@@ -50,7 +50,7 @@ const item = (over = {}) => ({ name: { en: "Framing", ar: "تأطير" }, topic:
 const path = (items, over = {}) => readOwnPath(JSON.stringify({ title: { en: "Sockets", ar: "مقابس" }, skills: items, ...over }));
 
 test("a path from a model keeps only complete skills with our own ids", () => {
-  const read = path([item({ id: "re-jumps" }), item(), item(), item({ topic: "hacking" }), item({ scenario: "short" })]);
+  const read = path([item({ id: "web-routes" }), item(), item(), item({ topic: "hacking" }), item({ scenario: "short" })]);
   assert.equal(read.skills.length, 3);
   assert.ok(read.skills.every((s) => /^own-[0-9a-f]{8}-\d$/.test(s.id)));
   assert.equal(path([item(), item()]), null);

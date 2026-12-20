@@ -11,8 +11,8 @@ const keys = FIELDS.flatMap((f) => f.focuses.map((x) => `${f.id}/${x.id}`));
 const skills = Object.entries(CATALOGUE).flatMap(([key, c]) => c.skills.map((s) => ({ key, ...s })));
 const filled = (l) => typeof l?.en === "string" && l.en.trim() !== "" && typeof l?.ar === "string" && l.ar.trim() !== "";
 
-test("fields: the eight fields, unique ids, the required focuses", () => {
-  assert.deepEqual(FIELDS.map((f) => f.id), ["security", "ai", "web", "networks", "games", "data", "embedded", "systems"]);
+test("fields: the seven fields, unique ids, the required focuses", () => {
+  assert.deepEqual(FIELDS.map((f) => f.id), ["ai", "web", "networks", "games", "data", "embedded", "systems"]);
   assert.equal(new Set(FIELDS.map((f) => f.id)).size, FIELDS.length);
   for (const f of FIELDS) {
     assert.match(f.id, /^[a-z0-9-]{2,40}$/);
@@ -25,7 +25,6 @@ test("fields: the eight fields, unique ids, the required focuses", () => {
     }
   }
   const ids = (field) => FIELDS.find((f) => f.id === field).focuses.map((x) => x.id);
-  for (const need of ["reverse-engineering", "cryptography", "web-security", "forensics"]) assert.ok(ids("security").includes(need), need);
   assert.ok(ids("networks").includes("socket-programming"));
 });
 
