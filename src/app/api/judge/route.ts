@@ -368,7 +368,10 @@ export async function POST(request: Request) {
       if (userId && mode === "full") {
         if (recorded) result.submissionId = await saveSubmission(userId, problem, language, code, result, hidden);
         if (verdict === "accepted" && !proven && recorded) result.award = { before: 0, after: 0, gained: 0 };
-        if (verdict === "accepted" && proven) {
+        // The placement test does not record its runs and uses the bundled archive only.
+        // Any other unrecorded Accepted is a look at the verdict: it settles nothing, or
+        // "record: false" would be the way around the question.
+        if (verdict === "accepted" && proven && (recorded || getProblem(problem.id))) {
           // The placement test asks no question: it has a level to find, not points to give.
           const proof = await proveSolve(userId, problem, language, code, hidden, recorded ? printed : null).catch((error: Error): SolveProof => {
             // The verdict stands; without proof there are no points.
@@ -388,8 +391,9 @@ export async function POST(request: Request) {
           }
         }
       }
-      // Runs that are not recorded count too, or a rating could be protected by probing first.
-      if (userId && hidden && settled && verdict !== "compilation_error") await rateResult(userId, problem.id, verdict === "accepted");
+      // Failed runs that are not recorded count too, or a rating could be protected by
+      // probing first. An unrecorded Accepted never raises one.
+      if (userId && hidden && settled && (recorded || verdict !== "accepted") && verdict !== "compilation_error") await rateResult(userId, problem.id, verdict === "accepted");
       send({ type: "result", result } satisfies JudgeStreamEvent);
     } finally {
       active.delete(caller);
