@@ -664,6 +664,25 @@ alter table public.solve_sessions enable row level security;
 revoke all on public.solve_sessions from anon, authenticated;
 grant all on public.solve_sessions to service_role;
 
+-- One row can hold half a megabyte, and there is one for every problem a student opens:
+-- without a ceiling one account could fill the database. The newest p_bytes stay, older
+-- typing is forgotten (far more than honest work needs). "asked" stays: forgetting it
+-- would hand out new questions.
+create or replace function public.trim_solve_sessions(p_user uuid, p_bytes bigint)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  -- One at a time per user, so that two requests cannot block each other.
+  perform pg_advisory_xact_lock(hashtextextended('solve_sessions:' || p_user::text, 0));
+  update public.solve_sessions s set journal = '{}'::jsonb
+    from (select problem_id, sum(pg_column_size(journal)) over (order by updated_at desc, problem_id) as total
+            from public.solve_sessions where user_id = p_user) sized
+   where s.user_id = p_user and s.problem_id = sized.problem_id
+     and sized.total > p_bytes and s.journal <> '{}'::jsonb;
+end
+$$;
+revoke all on function public.trim_solve_sessions(uuid, bigint) from public, anon, authenticated;
+grant execute on function public.trim_solve_sessions(uuid, bigint) to service_role;
+
 -- ---------------------------------------------------------------------------
 -- 10. Barista AI: private problems, hints, topic ratings and the token budget.
 --    Every table here is written by the server only.
@@ -950,6 +969,8 @@ exception
 end
 $$;
 notify pgrst, 'reload config';
+-- New functions above are found at once, not after the API's next restart.
+notify pgrst, 'reload schema';
 
 -- A session that was signed out stops working here at once
 -- ---------------------------------------------------------------------------
