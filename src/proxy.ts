@@ -3,8 +3,9 @@ import { createServerClient } from "@supabase/ssr";
 import { authAttempt, hasSessionCookie } from "@/lib/server/auth-attempts";
 
 /**
- * Refreshes the Supabase session on every page request and keeps the (app)
- * routes behind the login wall.
+ * Refreshes the Supabase session on every document request and keeps the (app)
+ * routes behind the login wall. Segment requests (soft navigation, prefetch) are
+ * left alone: see asksForSegment below.
  *
  * With no Supabase keys in .env.local the middleware is a no-op: the demo build
  * behaves exactly as it did before.
@@ -12,10 +13,23 @@ import { authAttempt, hasSessionCookie } from "@/lib/server/auth-attempts";
 
 const PROTECTED = ["/dashboard", "/problems", "/history", "/barista", "/placement", "/profile"];
 
+/**
+ * A soft navigation or a prefetch asks Next for one route segment, not a document:
+ * the `rsc` and `next-router-prefetch` headers are how it says so.
+ */
+function asksForSegment(request: NextRequest): boolean {
+  return request.headers.get("rsc") === "1" || request.headers.get("next-router-prefetch") !== null;
+}
+
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
   if (!url || !key) return NextResponse.next();
+
+  // The document request that loaded the app already passed the check below, and a
+  // page holds no private data (RLS and the API routes guard it), so a segment
+  // request skips it. This is the call that made every navigation wait on Supabase.
+  if (asksForSegment(request)) return NextResponse.next();
 
   let response = NextResponse.next({ request });
 
@@ -47,9 +61,13 @@ export async function proxy(request: NextRequest) {
 
   let signedIn = false;
   try {
-    const { data, error } = await supabase.auth.getUser();
+    // getClaims() checks the access token itself: the signing keys are cached, so the
+    // common case costs no request. It still refreshes a token that is about to
+    // expire, which is what keeps the cookie in setAll above useful. getUser() asked
+    // the auth server on every single request, document or not.
+    const { data, error } = await supabase.auth.getClaims();
     attempt?.done(error);
-    signedIn = Boolean(data.user);
+    signedIn = Boolean(data?.claims);
   } catch {
     attempt?.done(null);
     // The session check itself failed (bad config, network). Do not turn every

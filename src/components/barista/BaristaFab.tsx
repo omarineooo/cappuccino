@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { motion, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 
@@ -11,7 +11,7 @@ function BaristaMark({ animate }: { animate: boolean }) {
   return (
     <svg viewBox="0 0 32 32" className="size-7" aria-hidden>
       {[10, 15, 20].map((x, i) => (
-        <motion.path
+        <m.path
           key={x}
           d={`M${x} 11c-1.6-1.8 1.6-3.2 0-5.4`}
           fill="none"
@@ -56,13 +56,13 @@ const enter = { initial: { y: 24, opacity: 0, scale: 0.9 }, animate: { y: 0, opa
 export function BaristaFab({ onClick, className }: { onClick: () => void; className?: string }) {
   const { d } = useI18n();
   return (
-    <motion.button type="button" onClick={onClick} className={cn(fabClass, className ?? ABOVE_TABS)} aria-label={d.solve.baristaOpen} {...enter} whileHover={{ y: -3 }}>
+    <m.button type="button" onClick={onClick} className={cn(fabClass, className ?? ABOVE_TABS)} aria-label={d.solve.baristaOpen} {...enter} whileHover={{ y: -3 }}>
       <FabBody label={d.chat.title} />
-    </motion.button>
+    </m.button>
   );
 }
 
-const MotionLink = motion.create(Link);
+const MotionLink = m.create(Link);
 
 /** Where the site-wide button stays hidden: pages with their own Barista or none at all. */
 const HIDDEN = [/^\/auth/, /^\/placement/, /^\/barista(\/|$)/, /^\/problems\/.+/];

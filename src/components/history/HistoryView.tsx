@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { Lock } from "lucide-react";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
@@ -40,7 +40,7 @@ export function HistoryView() {
               onClick={() => setFilter(f)}
               className={cn("relative h-9 rounded-full px-4 text-sm font-semibold", filter === f ? "text-crema" : "text-muted hover:text-espresso")}
             >
-              {filter === f && <motion.span layoutId="hist-tab" className="absolute inset-0 rounded-full bg-espresso" transition={{ type: "spring", stiffness: 400, damping: 34 }} />}
+              {filter === f && <m.span layoutId="hist-tab" className="absolute inset-0 rounded-full bg-espresso" transition={{ type: "spring", stiffness: 400, damping: 34 }} />}
               <span className="relative">{d.history[f]}</span>
             </button>
           ))}
@@ -56,7 +56,7 @@ export function HistoryView() {
         <ul className="mt-8 overflow-hidden rounded-[22px] bg-white">
           <AnimatePresence initial={false} mode="popLayout">
             {list.map((s) => (
-              <motion.li
+              <m.li
                 key={s.id}
                 layout
                 initial={{ opacity: 0 }}
@@ -85,7 +85,7 @@ export function HistoryView() {
                     <TimeAgo iso={s.createdAt} />
                   </span>
                 </Link>
-              </motion.li>
+              </m.li>
             ))}
           </AnimatePresence>
         </ul>

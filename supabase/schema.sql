@@ -354,9 +354,18 @@ revoke all on public.profiles, public.login_events, public.submissions,
 
 -- The archive is behind sign-in, so a visitor without an account reads no table at all.
 -- owner, owned_at and updated_at stay on the server.
+--
+-- steps is NOT in this list: it holds the hint, the idea and the approach for every
+-- problem, and a student who can read it can read the whole solution before trying.
+-- The hints reach the page only through POST /api/ai (action "hint"), which counts
+-- the level with open_hint() first and then returns that one step. See section 20.
 grant select (id, source, title, rating, tags, time_limit_sec, memory_limit_mb, statement, input_format,
-              output_format, samples, note, steps, origin, created_at)
+              output_format, samples, note, origin, created_at)
   on public.problems to authenticated;
+
+-- A database that already ran an older copy of this file was granted steps above:
+-- the grant above does not take a column back, so revoke it explicitly. Safe to re-run.
+revoke select (steps) on public.problems from anon, authenticated;
 grant select on public.profiles, public.login_events, public.submissions to authenticated;
 
 -- email is written by the sign-up trigger only.

@@ -1,6 +1,7 @@
 import type { AiService } from "../contracts";
 import type { Problem, TopicId } from "@/lib/types";
 import { sleep, uid } from "@/lib/utils";
+import { requestHint } from "../hints";
 
 /**
  * DEMO BARISTA — no model is called.
@@ -96,8 +97,14 @@ export const mockAi: AiService = {
     }
   },
   async hint(problem, level) {
-    await sleep(300);
-    return [problem.steps.hint, problem.steps.idea, problem.steps.approach][level - 1];
+    const own = [problem.steps.hint, problem.steps.idea, problem.steps.approach][level - 1];
+    if (own) {
+      await sleep(300);
+      return own;
+    }
+    // An archive problem from Supabase: the database no longer lets a browser select
+    // `steps`, so the server sends the one hint the student may see (and counts it).
+    return requestHint(problem.id, level);
   },
 
   async plan() {

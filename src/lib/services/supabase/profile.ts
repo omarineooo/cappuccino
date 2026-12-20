@@ -170,7 +170,9 @@ export const supabaseProfile: ProfileService = {
       // The policy on problems shows a Barista problem to its owner only.
       const { data } = await sb
         .from("problems")
-        .select("id, source, title, rating, tags, time_limit_sec, memory_limit_mb, statement, input_format, output_format, samples, note, steps, origin, created_at")
+        // No steps: the column is revoked for signed-in students (supabase/schema.sql).
+        // A brew's hints come from POST /api/ai like every other problem's.
+        .select("id, source, title, rating, tags, time_limit_sec, memory_limit_mb, statement, input_format, output_format, samples, note, origin, created_at")
         .eq("source", "barista")
         .order("created_at", { ascending: false })
         .limit(50);

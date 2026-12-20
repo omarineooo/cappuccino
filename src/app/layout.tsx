@@ -7,15 +7,19 @@ import "./globals.css";
 const jakarta = Plus_Jakarta_Sans({
   variable: "--font-jakarta",
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  // Three weights carry the whole design; the extra ones only cost a download.
+  weight: ["400", "600", "700"],
   display: "swap",
 });
 
 const plexArabic = IBM_Plex_Sans_Arabic({
   variable: "--font-plex-ar",
   subsets: ["arabic"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "600", "700"],
   display: "swap",
+  // The Arabic face is only used after the language switch, so it must not hold up
+  // the first paint of the English page.
+  preload: false,
 });
 
 const jetbrains = JetBrains_Mono({

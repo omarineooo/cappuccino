@@ -1,6 +1,7 @@
 import type { AiService } from "./contracts";
 import type { AiRequestBody, AiStreamEvent } from "./protocol";
 import { readEventStream } from "./sse";
+import { requestHint } from "./hints";
 import { mockAi } from "./mock/ai";
 
 /**
@@ -40,13 +41,16 @@ export const liveAi: AiService = {
 
   async hint(problem, level) {
     try {
-      for await (const event of call({ action: "hint", problemId: problem.id, level })) if (event.type === "hint") return event.text;
+      // The server holds the steps and counts the level (open_hint) before it answers.
+      return await requestHint(problem.id, level);
     } catch (error) {
+      // 400: not a problem the server knows (a Barista brew still in this browser).
+      // 503: no AI key. Both leave the bundled demo problems, which carry their own
+      // steps, working exactly as before.
       const own = [problem.steps.hint, problem.steps.idea, problem.steps.approach][level - 1];
       if (own && [400, 503].includes((error as { status?: number }).status ?? 0)) return own;
       throw error;
     }
-    throw new Error("No hint came back. Try again.");
   },
 
   async plan() {
