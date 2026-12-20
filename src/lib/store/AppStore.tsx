@@ -34,6 +34,9 @@ const store = createPersistentStore<PersistedState>("cappuccino.state.v1", EMPTY
 const setState = store.set;
 /** Grows with every sign-in and sign-out, so that an older answer can tell it is late. */
 let accountTurn = 0;
+/** Signed out in this tab, and nobody signed in since. The session can outlive the click by seconds. */
+let leftHere = false;
+export const signedOutHere = () => leftHere;
 
 interface AppStoreValue extends PersistedState {
   ready: boolean;
@@ -148,6 +151,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
   const setUser = useCallback((user: UserProfile | null) => {
     accountTurn += 1;
+    if (user) leftHere = false;
     const before = store.read().user;
     if (user && UUID_RE.test(user.id)) claimDrafts(user.id);
     if (user && before && UUID_RE.test(before.id) && before.id !== user.id) {
@@ -224,6 +228,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   }, [stillHere]);
   const signOut = useCallback(() => {
     accountTurn += 1;
+    leftHere = true;
     clearDrafts();
     setState(EMPTY);
   }, []);
