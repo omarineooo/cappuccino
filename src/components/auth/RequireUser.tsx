@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { PageLoader } from "@/components/ui/PageLoader";
 import { services } from "@/lib/services";
-import { useApp } from "@/lib/store/AppStore";
+import { signedOutHere, useApp } from "@/lib/store/AppStore";
 
 /** Set by the sign-out button: the student is leaving on purpose, not being turned away. */
 let leaving = false;
@@ -31,12 +31,27 @@ export function RequireUser({ children }: { children: React.ReactNode }) {
     [],
   );
 
+  /** A student was on this page. If they are gone now, they signed out, here or in another tab. */
+  const known = useRef(false);
+
   useEffect(() => {
-    if (user) leaving = false;
-    if (!ready || user || leaving) return;
+    if (!ready) return;
+    if (user) {
+      known.current = true;
+      leaving = false;
+      return;
+    }
+    if (leaving) {
+      // The sign-out button is already taking them home. Only this once: a practice link
+      // clicked on the way there runs this effect again, and that page is closed.
+      leaving = false;
+      return;
+    }
     let alive = true;
     const away = () => router.replace(`/auth?next=${encodeURIComponent(pathname)}`);
-    if (!services.auth.isLive) {
+    // Never ask for the session after a sign-out: it is still closing, would be found,
+    // and would put the student back on a computer they just left.
+    if (known.current || signedOutHere() || !services.auth.isLive) {
       away();
       return;
     }
