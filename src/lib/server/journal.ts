@@ -34,7 +34,7 @@ const MAX_BUDGET = 300;
 export const MAX_INSERT = 40;
 const MAX_TEXT = 64_000;
 const MAX_STORED = 130_000;
-/** Searching old text for a large insert is the only slow step, so it is rationed. */
+/** Searching old text for a large insert is the slowest step, so it is rationed. */
 const MAX_SEARCHES = 20;
 
 export const isLanguage = (value: unknown): value is Language => typeof value === "string" && Object.hasOwn(STARTER, value);
@@ -48,6 +48,35 @@ export function reopen(journal: Journal, lang: Language, fresh: boolean): Journa
 }
 
 const visible = (text: string) => text.replace(/\s+/g, "").length;
+
+/**
+ * Is `part` inside one of `texts`? Knuth-Morris-Pratt, so the time grows with the
+ * lengths added, never multiplied. String.includes() is quadratic for text such as a
+ * long run of spaces, and the student picks both strings: one request of such edits
+ * held the single process, and with it the whole site, for almost two seconds.
+ */
+export function containsAny(texts: string[], part: string): boolean {
+  const n = part.length;
+  if (!n) return true;
+  if (!texts.some((text) => text.length >= n)) return false;
+  // back[i]: how much of the start of `part` also ends at i.
+  const back = new Int32Array(n);
+  for (let i = 1, k = 0; i < n; i++) {
+    const c = part.charCodeAt(i);
+    while (k > 0 && c !== part.charCodeAt(k)) k = back[k - 1];
+    if (c === part.charCodeAt(k)) k += 1;
+    back[i] = k;
+  }
+  return texts.some((text) => {
+    for (let i = 0, k = 0; i < text.length && text.length - i >= n - k; i++) {
+      const c = text.charCodeAt(i);
+      while (k > 0 && c !== part.charCodeAt(k)) k = back[k - 1];
+      if (c === part.charCodeAt(k)) k += 1;
+      if (k === n) return true;
+    }
+    return false;
+  });
+}
 
 /**
  * Applies edits in order and stops where the typing gets ahead of the clock.
@@ -87,7 +116,7 @@ export function applyOps(before: Journal, ops: JournalOp[], now: number): { jour
       let typed = true;
       if (size > MAX_INSERT) {
         // Undo, moving a line or copying one's own code: the text was typed once already.
-        typed = !(searches++ < MAX_SEARCHES && (text.includes(insert) || j.past.some((old) => old.includes(insert))));
+        typed = !(searches++ < MAX_SEARCHES && containsAny([text, ...j.past], insert));
         if (typed) j.broken.push(j.lang);
       }
       if (typed && size <= MAX_INSERT) {

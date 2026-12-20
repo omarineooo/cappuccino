@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { STARTER } from "../src/components/solve/starter.ts";
-import { answersMatch, applyOps, CHARS_PER_SECOND, journalFault, newJournal, pickTraces, reopen } from "../src/lib/server/journal.ts";
+import { answersMatch, applyOps, CHARS_PER_SECOND, containsAny, journalFault, newJournal, pickTraces, reopen } from "../src/lib/server/journal.ts";
 
 const START = STARTER.python.length;
 /** One edit per character, as an editor sends them. */
@@ -96,6 +96,35 @@ test("the heaviest batch is handled quickly", () => {
   j = { ...j, broken: [] };
   applyOps(j, Array.from({ length: 500 }, () => [0, 100, "a".repeat(100)]), 0);
   assert.ok(performance.now() - started < 500, `${performance.now() - started}ms`);
+});
+
+test("the search finds what includes() finds", () => {
+  const pick = (n, letters) => Array.from({ length: n }, () => letters[Math.floor(Math.random() * letters.length)]).join("");
+  for (let i = 0; i < 20_000; i++) {
+    const letters = i % 2 ? "ab" : "a b\n";
+    const texts = Array.from({ length: 1 + (i % 3) }, () => pick(Math.floor(Math.random() * 30), letters));
+    const part = pick(Math.floor(Math.random() * 8), letters);
+    assert.equal(containsAny(texts, part), texts.some((text) => text.includes(part)), JSON.stringify([texts, part]));
+  }
+});
+
+test("no edits can make the search slow", () => {
+  const typed = "x".repeat(41);
+  const a = (n, c = " ") => c.repeat(n);
+  // A long run before the only match, and the same for other repeating texts.
+  const shapes = [1000, 3000, 7000, 14_000].flatMap((k) => [
+    [a(63_900 - 41 - 2 * k) + a(k) + typed + a(k), a(k) + typed + a(k)],
+    [a(63_000, "a"), a(k, "a") + "b" + a(k, "a")],
+    [a(31_000, "ab"), "b" + a(k, "ab")],
+    [a(21_000, "aab"), a(k, "aab") + "aaa"],
+  ]);
+  for (const [text, part] of shapes) {
+    const j = { ...newJournal("cpp", 0), texts: { cpp: text }, past: [text, text] };
+    const started = performance.now();
+    for (let i = 0; i < 20; i++) applyOps(j, [[text.length - part.length, text.length, part]], 0);
+    const took = performance.now() - started;
+    assert.ok(took < 400, `${took}ms for ${part.length}`);
+  }
 });
 
 test("questions use small inputs that the page does not print", () => {
