@@ -72,6 +72,23 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  // HTTPS for every path in production, /api and static files included (the proxy
+  // matcher skips those). The host ends TLS and reports the visitor's scheme in
+  // x-forwarded-proto; 308 keeps the method, so a POST stays a POST.
+  async redirects() {
+    if (isDev) return [];
+    return [
+      {
+        source: "/:path*",
+        has: [
+          { type: "header", key: "x-forwarded-proto", value: "http" },
+          { type: "host", value: "(?<domain>.+)" },
+        ],
+        destination: "https://:domain/:path*",
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
