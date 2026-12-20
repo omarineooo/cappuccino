@@ -1,7 +1,17 @@
-import { eventStream, jsonError } from "@/lib/server/sse";
+import { randomUUID } from "node:crypto";
+import { getProblem } from "@/lib/data/problems";
+import { bundledTests, type BundledTest } from "@/lib/server/bundled-tests";
+import { requireUser, tooMany } from "@/lib/server/guard";
+import { DEFAULT_LANGUAGE_IDS, outputMatches, runCode } from "@/lib/server/judge0";
+import { cleanCompileOutput } from "@/lib/server/compile-output";
+import { judge0Endpoint } from "@/lib/server/judge0-endpoint";
+import { clientIp, envLimit, ipKey, rateLimit, readJson } from "@/lib/server/limits";
+import { PublicError, eventStream, jsonError } from "@/lib/server/sse";
 import type { JudgeRequestBody, JudgeStreamEvent } from "@/lib/services/protocol";
-import { describeJudgeFailure, judge0Endpoint, type JudgeEndpoint } from "@/lib/server/judge0-endpoint";
-import type { JudgeResult, Language, Problem, Verdict } from "@/lib/types";
+import { awardSolve, proveSolve, rateResult } from "@/lib/server/solve-session";
+import type { Trace } from "@/lib/server/journal";
+import { createAdminClient } from "@/lib/supabase/admin";
+import type { JudgeResult, Language, SolveProof, Verdict } from "@/lib/types";
 
 /**
  * POST /api/judge - runs a submission on Judge0 and streams progress back.
@@ -11,61 +21,27 @@ import type { JudgeResult, Language, Problem, Verdict } from "@/lib/types";
  *            { type: "progress", test, total }  … one per test, then
  *            { type: "result", result: JudgeResult }   or { type: "error", message }
  *
- * Three Judge0 shapes are supported, chosen in src/lib/server/judge0-endpoint.ts:
- * the public CE instance (the default), a self-hosted one (JUDGE0_URL +
- * JUDGE0_AUTH_TOKEN) or hosted Judge0 CE on RapidAPI (JUDGE0_RAPIDAPI_KEY). The
- * browser never sees either key.
+ * Security:
+ *  - With accounts configured (Supabase), signed-in users only, one run at a time,
+ *    10 runs a minute. Without accounts (the offline demo) callers are limited by
+ *    address and nothing is stored.
+ *  - Limits and tests come from our own data (database, then the bundled archive),
+ *    never from the request. Only a Barista problem carries its samples, with hard
+ *    caps, and its runs are never marked verified.
+ *  - Only the server stores submissions, with the service role.
  *
- * A test whose expected output is empty is never run: a program that prints
- * nothing would match it and the submission would come back Accepted. The
- * dataset carries such tests, so they are dropped here as well as in the
- * importer, and a problem left with none falls back to its samples.
- *
- * Everything on the wire is base64 (base64_encoded=true). Some dataset tests
- * carry bytes that cannot be converted to UTF-8, and Judge0 rejects the whole
- * submission with HTTP 400 when they are sent as plain text.
+ * Judge0 shapes (public CE, self-hosted, RapidAPI) are chosen in
+ * src/lib/server/judge0-endpoint.ts. The browser never sees a Judge0 key.
+ * Everything on the wire is base64: some dataset tests carry bytes that are not
+ * UTF-8, and Judge0 rejects those as plain text.
  */
 
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 const MAX_CODE_BYTES = 64_000;
-/** Base64 ceiling for one submission. A test over it is skipped, never sent. */
-const MAX_SUBMISSION_BASE64 = 8_000_000;
-
-/** A refusal that carries the HTTP status, so the caller can tell a bad payload from a bad judge. */
-interface JudgeError extends Error {
-  status?: number;
-}
-
-/** UTF-8 bytes as base64: what Judge0 wants with base64_encoded=true. */
-function encodeField(value: string | null | undefined): string {
-  return Buffer.from(value ?? "", "utf8").toString("base64");
-}
-
-/** Base64 back to text. Null, absent or unreadable means "nothing", never the string "null". */
-function decodeField(value: string | null | undefined): string {
-  if (typeof value !== "string" || value === "") return "";
-  try {
-    return Buffer.from(value, "base64").toString("utf8");
-  } catch {
-    return "";
-  }
-}
-
-/** Judge0 answers in base64; the rest of this file works in plain text. */
-function decodeSubmission(run: Judge0Submission): Judge0Submission {
-  return {
-    ...run,
-    stdout: decodeField(run.stdout),
-    stderr: decodeField(run.stderr),
-    compile_output: decodeField(run.compile_output),
-    message: decodeField(run.message),
-  };
-}
-
-/** Judge0 CE language ids; override with JUDGE0_LANG_CPP / _PYTHON / _JAVA. */
-const DEFAULT_LANGUAGE_IDS: Record<Language, number> = { cpp: 54, python: 71, java: 62 };
-
+const MAX_SAMPLE_CHARS = 10_000;
+const MAX_BODY_BYTES = 400_000;
+const MAX_RUN_MS = 150_000;
 const VERDICT_BY_STATUS: Record<number, Verdict> = {
   3: "accepted",
   4: "wrong_answer",
@@ -79,345 +55,344 @@ const VERDICT_BY_STATUS: Record<number, Verdict> = {
   12: "runtime_error", // other
 };
 
-/**
- * Judge0 faults that say nothing about the submitted code. They end the run with
- * a sentence instead of a verdict, so a judge problem is never reported as the
- * student's mistake.
- */
+/** Judge0 faults that say nothing about the submitted code. */
 const JUDGE_FAULT_BY_STATUS: Record<number, string> = {
-  13: "Judge0 had an internal error while running this submission. Your code did not cause it; try again in a moment.",
-  14: "Judge0 could not run the compiled program (exec format error). That is a judge setup problem, not your code.",
+  13: "The judge had an internal error. Your code did not cause it; try again in a moment.",
+  14: "The judge could not run the compiled program. That is a judge setup problem, not your code.",
 };
 
-interface Judge0Submission {
-  token?: string;
-  stdout?: string | null;
-  stderr?: string | null;
-  compile_output?: string | null;
-  message?: string | null;
-  time?: string | null;
-  memory?: number | null;
-  status?: { id: number; description?: string };
+type TestCase = BundledTest;
+
+interface JudgeProblem {
+  id: string;
+  title: string;
+  source: "codeforces" | "barista";
+  rating: number;
+  timeLimitSec: number;
+  memoryLimitMb: number;
+  samples: TestCase[];
 }
 
-interface TestCase {
-  input: string;
-  output: string;
-}
-
-function languageId(language: Language): number {
-  const override = Number(process.env[`JUDGE0_LANG_${language.toUpperCase()}`]);
-  return Number.isInteger(override) && override > 0 ? override : DEFAULT_LANGUAGE_IDS[language];
-}
+const clampNumber = (value: unknown, fallback: number, min: number, max: number) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(min, n)) : fallback;
+};
 
 /**
- * Drops tests with an empty expected output. Such a test can only ever "pass",
- * because a program that prints nothing matches nothing, so judging on it would
- * report a verdict the run did not earn.
+ * Keeps well-formed tests only, and drops tests with an empty expected output:
+ * a program that prints nothing would "pass" them.
  */
-function usableTests(tests: TestCase[]): TestCase[] {
-  return tests.filter((test) => typeof test.output === "string" && test.output.trim() !== "");
+function toTests(value: unknown): TestCase[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((test: { input?: unknown; output?: unknown } | null) =>
+    typeof test?.input === "string" && typeof test.output === "string" && test.output.trim() !== ""
+      ? [{ input: test.input, output: test.output }]
+      : [],
+  );
 }
 
-/**
- * Full runs use the hidden tests stored in Supabase when they exist; otherwise
- * every run judges the statement samples (the dataset import is a separate step).
- */
-async function loadTests(problem: Problem, mode: "samples" | "full"): Promise<TestCase[]> {
-  if (mode === "full") {
-    const hidden = usableTests(await hiddenTests(problem.id));
-    if (hidden.length) return hidden;
+/** Limits and tests come from our own data, never from the request (Barista aside). */
+async function resolveProblem(userId: string | null, id: string, custom: JudgeRequestBody["custom"]): Promise<JudgeProblem | null> {
+  const db = createAdminClient();
+  if (db) {
+    const { data, error } = await db
+      .from("problems")
+      .select("id, title, source, rating, samples, time_limit_sec, memory_limit_mb, owner")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) throw new Error(`Problem lookup failed: ${error.message}`);
+    // The service role sees every row, so ownership is checked here.
+    if (data?.source === "barista" && data.owner !== userId) return null;
+    if (data) {
+      return {
+        id,
+        title: data.title ?? "",
+        source: data.source === "barista" ? "barista" : "codeforces",
+        rating: data.rating ?? 0,
+        timeLimitSec: clampNumber(data.time_limit_sec, 1, 1, 15),
+        memoryLimitMb: clampNumber(data.memory_limit_mb, 256, 16, 512),
+        samples: toTests(data.samples),
+      };
+    }
   }
-  return usableTests((problem.samples ?? []).map((s) => ({ input: s.input ?? "", output: s.output ?? "" })));
+
+  const bundled = getProblem(id);
+  if (bundled) return { ...bundled, samples: toTests(bundled.samples) };
+
+  // Only Barista problems (ids start with "brew-") may bring their own samples.
+  if (!id.startsWith("brew-") || !custom || typeof custom !== "object") return null;
+  const samples = toTests(custom.samples);
+  if (!samples.length || samples.length > 3) return null;
+  if (samples.some((s) => s.input.length > MAX_SAMPLE_CHARS || s.output.length > MAX_SAMPLE_CHARS)) return null;
+  return {
+    id,
+    title: typeof custom.title === "string" ? custom.title.slice(0, 120) : "",
+    source: "barista",
+    rating: Math.round(clampNumber(custom.rating, 800, 800, 3500)),
+    timeLimitSec: clampNumber(custom.timeLimitSec, 1, 1, 5),
+    memoryLimitMb: clampNumber(custom.memoryLimitMb, 256, 64, 512),
+    samples,
+  };
 }
 
-async function hiddenTests(problemId: string): Promise<TestCase[]> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
-  if (!url || !serviceKey) return [];
-
-  try {
-    const { createClient } = await import("@supabase/supabase-js");
-    const db = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+/**
+ * Full runs use the hidden tests when they exist; otherwise the statement samples.
+ * `hidden` tells which: passing samples only proves the answers were readable.
+ */
+async function loadTests(problem: JudgeProblem, mode: "samples" | "full"): Promise<{ tests: TestCase[]; hidden: boolean }> {
+  const db = mode === "full" ? createAdminClient() : null;
+  if (db) {
     const { data, error } = await db
       .from("problem_tests")
       .select("input, output")
-      .eq("problem_id", problemId)
+      .eq("problem_id", problem.id)
       .order("position", { ascending: true });
-    if (error || !data) return [];
-    return data.filter((row) => typeof row.input === "string" && typeof row.output === "string") as TestCase[];
-  } catch {
-    return [];
+    // Judging on the samples instead would hand out a false "accepted".
+    if (error) throw new Error(`Hidden tests could not be read: ${error.message}`);
+    const hidden = toTests(data);
+    if (hidden.length) return { tests: hidden, hidden: true };
   }
-}
-
-async function submit(endpoint: JudgeEndpoint, payload: Record<string, unknown>): Promise<Judge0Submission> {
-  const response = await fetch(`${endpoint.base}/submissions?base64_encoded=true&wait=true`, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...endpoint.headers },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(30_000),
-  });
-
-  if (!response.ok) throw refusal(response.status, await response.text().catch(() => ""), endpoint.mode);
-  return decodeSubmission((await response.json()) as Judge0Submission);
-}
-
-/** A refusal that keeps its HTTP status, so one bad test is not the whole run's problem. */
-function refusal(status: number, body: string, mode: JudgeEndpoint["mode"]): JudgeError {
-  const detail = body.slice(0, 400);
-  const sentence = describeJudgeFailure(status, detail, mode);
-  const error = new Error(
-    sentence ?? `Judge0 refused the submission (HTTP ${status}).${detail ? ` ${detail.slice(0, 200)}` : ""}`,
-  ) as JudgeError;
-  error.status = status;
-  return error;
-}
-
-/** `wait=true` normally returns a finished run; poll only when it is still queued. */
-async function waitFor(endpoint: JudgeEndpoint, submission: Judge0Submission): Promise<Judge0Submission> {
-  if (!submission.token) return submission;
-  let current = submission;
-  for (let attempt = 0; attempt < 30; attempt++) {
-    const status = current.status?.id;
-    if (status && status !== 1 && status !== 2) return current;
-
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const response = await fetch(`${endpoint.base}/submissions/${current.token}?base64_encoded=true`, {
-      headers: endpoint.headers,
-      signal: AbortSignal.timeout(15_000),
-      cache: "no-store",
-    });
-    if (!response.ok) {
-      const detail = (await response.text().catch(() => "")).slice(0, 400);
-      throw refusal(response.status, detail, endpoint.mode);
-    }
-    current = decodeSubmission((await response.json()) as Judge0Submission);
-  }
-  throw new Error("Judge0 is still running the submission after 15 seconds.");
-}
-
-function outputMatches(actual: string | null | undefined, expected: string) {
-  // Nothing to compare against is not a pass.
-  if (!expected || !expected.trim()) return false;
-  const normalize = (text: string) =>
-    text
-      .replace(/\r\n/g, "\n")
-      .split("\n")
-      .map((line) => line.replace(/[ \t]+$/, ""))
-      .join("\n")
-      .replace(/\n+$/, "")
-      .trim();
-  return normalize(actual ?? "") === normalize(expected);
+  const bundled = problem.source !== "barista" ? bundledTests(problem.id) : [];
+  if (mode === "full" && bundled.length) return { tests: bundled, hidden: true };
+  return { tests: problem.samples.map((sample) => bundled.find((test) => test.input === sample.input) ?? sample), hidden: false };
 }
 
 /**
- * Best effort: keeps a copy of the run in Supabase for a signed-in user.
- * It never fails the judge response.
+ * Stores the run with the service role, the only writer allowed to set
+ * `verified`. A storage problem must not change the verdict.
  */
-async function saveSubmission(request: Request, body: JudgeRequestBody, result: JudgeResult) {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-  if (!url || !anonKey) return;
-
-  try {
-    const { createServerClient } = await import("@supabase/ssr");
-    const cookieHeader = request.headers.get("cookie") ?? "";
-    const supabase = createServerClient(url, anonKey, {
-      cookies: {
-        getAll: () =>
-          cookieHeader
-            .split(";")
-            .map((part) => part.trim())
-            .filter(Boolean)
-            .map((part) => {
-              const at = part.indexOf("=");
-              return { name: part.slice(0, at), value: part.slice(at + 1) };
-            }),
-        setAll: () => {
-          // A judge run never needs to rotate the session cookie.
-        },
-      },
-    });
-
-    const { data } = await supabase.auth.getUser();
-    if (!data.user) return;
-
-    await supabase.from("submissions").insert({
-      user_id: data.user.id,
-      problem_id: body.problem.id,
-      problem_title: body.problem.title,
-      source: body.problem.source,
-      rating: body.problem.rating,
-      language: body.language,
-      code: body.code.slice(0, MAX_CODE_BYTES),
-      verdict: result.verdict,
-      passed_tests: result.passedTests,
-      total_tests: result.totalTests,
-      failed_test: result.failedTest ?? null,
-      time_ms: result.timeMs,
-      memory_kb: result.memoryKb,
-      compile_output: result.compileOutput ?? null,
-    });
-  } catch {
-    // Storage is a convenience: a failed insert must not change the verdict.
+async function saveSubmission(
+  userId: string,
+  problem: JudgeProblem,
+  language: Language,
+  code: string,
+  result: JudgeResult,
+  verified: boolean,
+): Promise<string | undefined> {
+  const db = createAdminClient();
+  if (!db) return undefined;
+  const id = `run_${randomUUID()}`;
+  const { error } = await db.from("submissions").insert({
+    id,
+    user_id: userId,
+    problem_id: problem.id,
+    problem_title: problem.title,
+    source: problem.source,
+    rating: problem.rating,
+    language,
+    code,
+    verdict: result.verdict,
+    passed_tests: result.passedTests,
+    total_tests: result.totalTests,
+    failed_test: result.failedTest ?? null,
+    time_ms: result.timeMs,
+    memory_kb: result.memoryKb,
+    verified,
+  });
+  if (error) {
+    console.error("[judge] submission not stored", error.message);
+    return undefined;
   }
+  return id;
 }
 
-export async function POST(request: Request) {
-  const endpoint = judge0Endpoint();
-  if (!endpoint) return jsonError(503, "not_configured", "Judge0 is not configured on the server.");
+/** True when the anti-cheat guard closed this problem for this user. */
+async function isLocked(userId: string, problemId: string): Promise<boolean> {
+  const db = createAdminClient();
+  if (!db) return false;
+  const { data, error } = await db.from("problem_locks").select("problem_id").eq("user_id", userId).eq("problem_id", problemId).maybeSingle();
+  // Unknown means closed: a database hiccup must not open a locked problem.
+  if (error) throw new Error(`Locks could not be read: ${error.message}`);
+  return Boolean(data);
+}
 
-  let body: JudgeRequestBody;
-  try {
-    body = (await request.json()) as JudgeRequestBody;
-  } catch {
-    return jsonError(400, "bad_request", "The request body must be JSON.");
+/** Callers with a run in progress: one at a time each. */
+const active = new Set<string>();
+
+const accountsConfigured = () =>
+  Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim());
+
+export async function POST(request: Request) {
+  if (!judge0Endpoint()) return jsonError(503, "unavailable", "This service is not available right now.");
+
+  // Who is calling. With accounts: a signed-in user. Without (offline demo): the
+  // address, held to a small budget, and nothing is ever stored.
+  let caller: string;
+  let userId: string | null = null;
+  if (accountsConfigured()) {
+    const user = await requireUser(request);
+    if (user instanceof Response) return user;
+    userId = user.id;
+    caller = `user:${user.id}`;
+  } else {
+    const site = request.headers.get("sec-fetch-site");
+    if (site && site !== "same-origin") return jsonError(403, "forbidden", "Cross-site requests are not allowed.");
+    caller = `anon:${ipKey(clientIp(request.headers))}`;
   }
 
-  const { problem, language, code, mode } = body ?? ({} as JudgeRequestBody);
-  if (!problem || typeof problem.id !== "string" || !Array.isArray(problem.samples)) {
+  const read = await readJson(request, MAX_BODY_BYTES);
+  if (!read.ok) return jsonError(read.status, read.status === 413 ? "too_large" : "bad_request", read.message);
+
+  const { problemId, language, code, mode, record, custom } = (read.value ?? {}) as Partial<JudgeRequestBody>;
+  if (typeof problemId !== "string" || !/^[\w./-]{1,64}$/.test(problemId)) {
     return jsonError(400, "bad_request", "A problem is required.");
   }
   if (typeof code !== "string" || !code.trim()) {
     return jsonError(400, "bad_request", "Source code is required.");
   }
-  if (code.length > MAX_CODE_BYTES) {
+  if (Buffer.byteLength(code) > MAX_CODE_BYTES) {
     return jsonError(413, "too_large", "Source code is larger than 64 KB.");
   }
-  if (language !== "cpp" && language !== "python" && language !== "java") {
+  if (typeof language !== "string" || !Object.hasOwn(DEFAULT_LANGUAGE_IDS, language)) {
     return jsonError(400, "bad_request", "Unknown language.");
   }
 
-  const runMode: "samples" | "full" = mode === "full" ? "full" : "samples";
-  const tests = await loadTests(problem, runMode);
-  if (!tests.length) return jsonError(400, "bad_request", "This problem has no tests to run.");
+  const wait = rateLimit(`judge:${caller}`, userId ? 10 : 6, 60_000);
+  if (wait) return tooMany(wait);
 
-  const id = languageId(language);
+  const problem = await resolveProblem(userId, problemId, custom);
+  if (!problem) return jsonError(400, "bad_request", "Unknown problem.");
+  if (userId && (await isLocked(userId, problem.id))) {
+    return jsonError(403, "forbidden", "This problem was closed by the anti-cheat guard.");
+  }
 
-  // The source is the same for every test: encode it once.
-  const sourceCode = encodeField(code);
+  // Checked and taken with no await in between, so two requests cannot both pass.
+  if (active.has(caller)) return tooMany(5);
+  // 429, not 503: the browser reads 503 as "no judge here" and uses the mock one.
+  if (active.size >= envLimit("JUDGE_MAX_ACTIVE", 8)) return tooMany(5);
+  active.add(caller);
 
   return eventStream(async (send) => {
-    let ran = 0;
-    let passed = 0;
-    let failedTest: number | undefined;
-    let verdict: Verdict = "accepted";
-    let compileOutput: string | undefined;
-    let timeMs = 0;
-    let memoryKb = 0;
-    let result: JudgeResult;
-    const skipped: { test: number; reason: string }[] = [];
-
     try {
-      for (let index = 0; index < tests.length; index++) {
-        const test = tests[index];
-        const stdin = encodeField(test.input);
-        const expected = encodeField(test.output);
-        const size = sourceCode.length + stdin.length + expected.length;
+      const { tests, hidden } = await loadTests(problem, mode === "full" ? "full" : "samples");
+      if (!tests.length) throw new PublicError("This problem has no tests to run.");
+      const deadline = Date.now() + MAX_RUN_MS;
 
-        // One test Judge0 cannot take is that test's problem, not the run's.
-        if (size > MAX_SUBMISSION_BASE64) {
-          skipped.push({ test: index + 1, reason: `payload is ${Math.round(size / 1_000_000)} MB` });
-          continue;
-        }
+      let ran = 0;
+      let passed = 0;
+      let failedTest: number | undefined;
+      let verdict: Verdict = "accepted";
+      let compileOutput: string | undefined;
+      let timeMs = 0;
+      let memoryKb = 0;
+      let skipped = 0;
+      /** What the program printed, for the question after Accepted. */
+      const printed: Trace[] = [];
 
-        send({ type: "progress", test: index + 1, total: tests.length } satisfies JudgeStreamEvent);
+      // Tests run a few at a time in parallel: a 40-test problem takes seconds,
+      // not a minute. The verdict is still the first failing test in order.
+      const WINDOW = envLimit("JUDGE_PARALLEL_TESTS", 4);
+      const runTest = (index: number) =>
+        runCode(
+          {
+            code,
+            language,
+            stdin: tests[index].input,
+            // Many right answers: Judge0 only runs the program, our checker decides.
+            expected: tests[index].check ? undefined : tests[index].output,
+            timeLimitSec: problem.timeLimitSec,
+            memoryLimitMb: problem.memoryLimitMb,
+          },
+          deadline,
+        );
 
-        let submitted: Judge0Submission;
-        try {
-          submitted = await submit(endpoint, {
-            source_code: sourceCode,
-            language_id: id,
-            stdin,
-            expected_output: expected,
-            cpu_time_limit: problem.timeLimitSec || 1,
-            wall_time_limit: Math.max(5, (problem.timeLimitSec || 1) * 3),
-            memory_limit: (problem.memoryLimitMb || 256) * 1024,
-            enable_per_process_and_thread_time_limit: false,
-          });
-        } catch (error) {
-          const status = (error as JudgeError).status;
-          // 400/413/422: this payload was refused, the judge itself is fine.
-          if (status === 400 || status === 413 || status === 422) {
-            skipped.push({ test: index + 1, reason: String((error as Error).message).slice(0, 140) });
+      judging: for (let start = 0; start < tests.length; start += WINDOW) {
+        // The tab is gone: stop spending judge time on it.
+        if (request.signal.aborted) return;
+        if (Date.now() > deadline) throw new PublicError("Judging took too long. Try again.");
+
+        const indexes = Array.from({ length: Math.min(WINDOW, tests.length - start) }, (_, k) => start + k);
+        const runs = await Promise.all(indexes.map(runTest));
+
+        for (let k = 0; k < indexes.length; k++) {
+          const index = indexes[k];
+          const run = runs[k];
+          if (!run) {
+            skipped += 1;
             continue;
           }
-          throw error;
+          send({ type: "progress", test: index + 1, total: tests.length } satisfies JudgeStreamEvent);
+          ran += 1;
+          timeMs = Math.max(timeMs, Math.round(Number(run.time ?? 0) * 1000));
+          memoryKb = Math.max(memoryKb, Number(run.memory ?? 0));
+
+          const statusId = run.status?.id ?? 0;
+          const fault = JUDGE_FAULT_BY_STATUS[statusId];
+          if (fault) throw new PublicError(fault);
+          const outcome = VERDICT_BY_STATUS[statusId] ?? "runtime_error";
+
+          if (outcome === "compilation_error") {
+            verdict = "compilation_error";
+            failedTest = 1;
+            compileOutput = cleanCompileOutput(run.compile_output || run.message || "");
+            break judging;
+          }
+          if (outcome === "accepted" && !(tests[index].check?.(run.stdout ?? "") ?? outputMatches(run.stdout, tests[index].output))) {
+            verdict = "wrong_answer";
+            failedTest = index + 1;
+            break judging;
+          }
+          if (outcome !== "accepted") {
+            verdict = outcome;
+            failedTest = index + 1;
+            break judging;
+          }
+          printed.push({ input: tests[index].input, output: run.stdout ?? "" });
+          passed += 1;
         }
-
-        const run = await waitFor(endpoint, submitted);
-        ran += 1;
-
-        timeMs = Math.max(timeMs, Math.round(Number(run.time ?? 0) * 1000));
-        memoryKb = Math.max(memoryKb, Number(run.memory ?? 0));
-
-        const statusId = run.status?.id ?? 0;
-
-        // A judge fault is not the student's answer: stop and say what happened.
-        const fault = JUDGE_FAULT_BY_STATUS[statusId];
-        if (fault) throw new Error(fault);
-
-        const outcome = VERDICT_BY_STATUS[statusId] ?? "runtime_error";
-
-        if (outcome === "compilation_error") {
-          verdict = "compilation_error";
-          failedTest = ran;
-          compileOutput = (run.compile_output || run.message || "Compilation failed.").slice(0, 4000);
-          break;
-        }
-
-        if (outcome === "accepted" && !outputMatches(run.stdout, test.output)) {
-          // Judge0 already compares, but a custom checker is not wired yet: re-check here.
-          verdict = "wrong_answer";
-          failedTest = ran;
-          break;
-        }
-
-        if (outcome !== "accepted") {
-          verdict = outcome;
-          failedTest = ran;
-          break;
-        }
-
-        passed += 1;
       }
 
-      // Nothing was judged: say so instead of reporting a verdict nobody earned.
-      if (!ran) {
-        throw new Error(
-          skipped.length
-            ? `Judge0 could not run any of this problem's ${tests.length} tests (${skipped[0].reason}).`
-            : "This problem has no tests to run.",
-        );
-      }
+      // Nothing was judged: never report a verdict nobody earned.
+      if (!ran) throw new PublicError("The judge could not run any of this problem's tests.");
+      if (skipped) console.warn(`[judge] ${problem.id}: skipped ${skipped}/${tests.length} tests that could not be sent`);
 
-      if (skipped.length) {
-        console.warn(`[judge] ${problem.id}: skipped ${skipped.length}/${tests.length} tests that could not be sent`);
-      }
-
-      result = {
+      const result: JudgeResult = {
         verdict,
         passedTests: passed,
-        totalTests: ran,
+        // Tests Judge0 could not take are left out of the count.
+        totalTests: tests.length - skipped,
         failedTest,
-        timeMs,
-        memoryKb,
+        // Exact usage on a failed hidden test says something about that test's input.
+        timeMs: hidden && verdict !== "accepted" ? 0 : timeMs,
+        memoryKb: hidden && verdict !== "accepted" ? 0 : memoryKb,
         ...(compileOutput ? { compileOutput } : {}),
       };
-    } catch (error) {
-      // A refused submission, an exhausted RapidAPI quota or a judge fault: the
-      // sentence from judge-endpoint.ts goes to the browser instead of a verdict.
-      send({
-        type: "error",
-        message: error instanceof Error ? error.message : "The judge failed.",
-      } satisfies JudgeStreamEvent);
-      return;
+
+      const recorded = record === true;
+      // A bundled problem's samples are its full set. A Barista problem without
+      // hidden tests brought its own answers, so it proves nothing.
+      const proven = hidden || (problem.source !== "barista" && Boolean(getProblem(problem.id)));
+      /** False while an Accepted still has to be shown to be the student's own work. */
+      let settled = verdict !== "accepted";
+
+      if (userId && mode === "full") {
+        if (recorded) result.submissionId = await saveSubmission(userId, problem, language, code, result, hidden);
+        if (verdict === "accepted" && !proven && recorded) result.award = { before: 0, after: 0, gained: 0 };
+        if (verdict === "accepted" && proven) {
+          // The placement test asks no question: it has a level to find, not points to give.
+          const proof = await proveSolve(userId, problem, language, code, hidden, recorded ? printed : null).catch((error: Error): SolveProof => {
+            // The verdict stands; without proof there are no points.
+            console.error("[judge] solve not proven", error.message);
+            return { status: "unverified", reason: "none" };
+          });
+          settled = proof === null;
+          if (recorded) {
+            if (proof) result.proof = proof;
+            result.award = settled ? await awardSolve(userId, problem) : { before: 0, after: 0, gained: 0 };
+          } else if (settled) {
+            // The placement test does not record its runs: this row is its only proof.
+            const { error } = (await createAdminClient()
+              ?.from("placement_solves")
+              .upsert({ user_id: userId, problem_id: problem.id, rating: problem.rating })) ?? { error: null };
+            if (error) console.error("[judge] placement solve not stored", error.message);
+          }
+        }
+      }
+      // Runs that are not recorded count too, or a rating could be protected by probing first.
+      if (userId && hidden && settled && verdict !== "compilation_error") await rateResult(userId, problem.id, verdict === "accepted");
+      send({ type: "result", result } satisfies JudgeStreamEvent);
+    } finally {
+      active.delete(caller);
     }
-
-    send({ type: "result", result } satisfies JudgeStreamEvent);
-
-    // Storage is best effort: the verdict is already on its way to the browser.
-    await saveSubmission(request, body, result);
   });
 }
