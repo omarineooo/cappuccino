@@ -1,5 +1,38 @@
 @import "tailwindcss";
 
+/* Tailwind v4 gives buttons the arrow cursor. Every control that does
+   something on click shows the hand; a disabled one shows "not allowed". */
+@layer base {
+  a[href],
+  button,
+  summary,
+  select,
+  label[for],
+  [role="button"],
+  [role="tab"],
+  [role="radio"],
+  [role="checkbox"],
+  [role="switch"],
+  [role="option"],
+  [role="menuitem"],
+  [role="link"],
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"],
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="file"],
+  input[type="range"],
+  input[type="color"] {
+    cursor: pointer;
+  }
+
+  :disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+}
+
 /* ------------------------------------------------------------------
    Cappuccino design tokens — source of truth: docs/brand.md
    ------------------------------------------------------------------ */
