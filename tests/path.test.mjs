@@ -1,6 +1,7 @@
 // node --test tests/
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { technical } from "../src/lib/server/ai/knowledge.ts";
 import { readOwnPath, searchable } from "../src/lib/server/path/own.ts";
 import { readProjects } from "../src/lib/server/path/research.ts";
 import { nextStep, skillMap } from "../src/lib/server/path/score.ts";
@@ -73,4 +74,9 @@ test("projects: only ones that teach, addresses built here", () => {
   assert.deepEqual(readProjects([{ ...good, full_name: "me/../x" }, { ...good, full_name: "a/b?c" }, { full_name: "me/xor-tool", description: "Fast" }, { ...good, description: "Learn to write an XOR ransomware" }, null], "xor"), []);
   assert.deepEqual(readProjects([good], "socket programming"), []);
   assert.deepEqual(readProjects("x", "xor"), []);
+});
+
+test("reading list: only the technical meaning of a word", () => {
+  for (const title of ["Timeout (computing)", "Grid (spatial index)", "Tree (graph theory)", "CSS"]) assert.ok(technical(title), title);
+  for (const title of ["Framing (social sciences)", "Handshake (company)", "N-gram (disambiguation)"]) assert.ok(!technical(title), title);
 });
