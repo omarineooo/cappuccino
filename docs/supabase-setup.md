@@ -78,8 +78,10 @@ Three settings in **Authentication**:
      this, a session left open on a shared computer is enough to take the account.
    - **Secure email change: ON**, so that a new address is confirmed from the old one too.
 5. **URL Configuration → Redirect URLs**: add `http://localhost:3000/**` and
-   your production address (`https://your-domain/**`). Without it, Google,
-   GitHub and email links fall back to the Site URL and lose the next page.
+   your production address (`https://cappuccino.up.railway.app/**` today, or
+   `https://your-domain/**` once a domain is linked). Without them, Google, GitHub and email links fall
+   back to the Site URL and lose the next page. Set **Site URL** to the production
+   address too.
 
 ## 3b. Google and GitHub sign-in
 
