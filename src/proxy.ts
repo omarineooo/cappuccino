@@ -10,7 +10,7 @@ import { authAttempt, hasSessionCookie } from "@/lib/server/auth-attempts";
  * behaves exactly as it did before.
  */
 
-const PROTECTED = ["/dashboard", "/problems", "/history", "/barista", "/placement", "/profile"];
+const PROTECTED = ["/dashboard", "/problems", "/history", "/barista", "/path", "/placement", "/profile"];
 
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -83,6 +83,7 @@ export const config = {
     "/problems/:path*",
     "/history/:path*",
     "/barista/:path*",
+    "/path/:path*",
     "/placement/:path*",
     "/profile/:path*",
     "/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)",

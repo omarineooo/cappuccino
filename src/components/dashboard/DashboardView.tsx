@@ -13,6 +13,7 @@ import { VerdictBadge } from "@/components/ui/Verdict";
 import { SkillRadar } from "@/components/widgets/SkillRadar";
 import { TodaysCup } from "@/components/widgets/TodaysCup";
 import { TimeAgo } from "@/components/ui/TimeAgo";
+import { PathCard } from "@/components/path/PathCard";
 
 function CountUp({ to }: { to: number }) {
   const mv = useMotionValue(0);
@@ -122,6 +123,10 @@ export function DashboardView() {
             </div>
           ))}
         </motion.section>
+
+        <motion.div {...fade(4)} className="empty:hidden md:col-span-12">
+          <PathCard />
+        </motion.div>
 
         {/* Next problems */}
         <motion.section {...fade(4)} className="rounded-[24px] bg-white p-6 md:col-span-7 md:p-8">
