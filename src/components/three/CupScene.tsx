@@ -1,8 +1,8 @@
 "use client";
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { ContactShadows, Environment, Lightformer } from "@react-three/drei";
-import { useMemo, useRef } from "react";
+import { Environment, Lightformer } from "@react-three/drei";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 
 /**
@@ -188,6 +188,63 @@ function Cup() {
         <Porcelain />
       </mesh>
       <Crema />
+    </group>
+  );
+}
+
+/* ----------------------------- Soft shadow ----------------------------- */
+
+// A round falloff painted once: dense in the middle, gone well before the edge,
+// so the shadow never shows the outline of the plane it is drawn on.
+function useShadowTexture() {
+  const tex = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 256;
+    const g = c.getContext("2d")!;
+    const grd = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    grd.addColorStop(0, "rgba(10,6,4,1)");
+    grd.addColorStop(0.45, "rgba(10,6,4,0.72)");
+    grd.addColorStop(0.74, "rgba(10,6,4,0.22)");
+    grd.addColorStop(0.92, "rgba(10,6,4,0)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 256, 256);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, []);
+  useEffect(() => () => tex.dispose(), [tex]);
+  return tex;
+}
+
+// Two layers under the saucer: a wide, faint pool that gives the scene depth,
+// and a tighter, darker core where the saucer rests. Both breathe with the float:
+// when the cup rises the core spreads and fades a little, like a real shadow.
+function SoftShadow({ lift }: { lift: RefObject<THREE.Group | null> }) {
+  const tex = useShadowTexture();
+  const pool = useRef<THREE.Mesh>(null);
+  const core = useRef<THREE.Mesh>(null);
+
+  useFrame(() => {
+    const y = lift.current?.position.y ?? 0; // about ±0.06
+    if (core.current) {
+      core.current.scale.setScalar(5 * (1 + y * 1.6));
+      (core.current.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - y * 2.4);
+    }
+    if (pool.current) {
+      (pool.current.material as THREE.MeshBasicMaterial).opacity = 0.45 * (1 - y * 1.2);
+    }
+  });
+
+  return (
+    <group position={[0, -0.115, 0.3]} rotation-x={-Math.PI / 2}>
+      <mesh ref={pool} scale={9} renderOrder={-2}>
+        <planeGeometry />
+        <meshBasicMaterial map={tex} transparent opacity={0.45} depthWrite={false} toneMapped={false} />
+      </mesh>
+      <mesh ref={core} scale={5} position-z={0.002} renderOrder={-1}>
+        <planeGeometry />
+        <meshBasicMaterial map={tex} transparent opacity={0.85} depthWrite={false} toneMapped={false} />
+      </mesh>
     </group>
   );
 }
@@ -406,7 +463,7 @@ function Rig({ progress, still, rtl }: { progress: ProgressRef; still: boolean; 
         <Saucer />
         <Cup />
       </group>
-      <ContactShadows position={[0, -0.12, 0]} scale={6} blur={2.6} opacity={0.55} far={2} resolution={512} color="#0d0806" frames={1} />
+      <SoftShadow lift={cup} />
       <group ref={left}>
         <Bracket side={1} />
       </group>
