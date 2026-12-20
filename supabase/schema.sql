@@ -984,3 +984,46 @@ begin
   end loop;
 end
 $$;
+
+-- ---------------------------------------------------------------------------
+-- 12. Nothing more than the site uses. Keep this section last.
+-- ---------------------------------------------------------------------------
+-- Supabase opens every NEW table, sequence and function in "public" to anon and
+-- authenticated. One table added without "enable row level security" and "revoke" could
+-- then be read and emptied by a visitor without an account. From now on a new table is
+-- closed until this file grants something on it. The server (service_role) keeps its access.
+alter default privileges in schema public revoke all on tables from anon, authenticated;
+alter default privileges in schema public revoke all on sequences from anon, authenticated;
+alter default privileges in schema public revoke all on functions from anon, authenticated;
+
+-- Identity columns need no grant on their sequence.
+revoke all on all sequences in schema public from anon, authenticated;
+
+-- Read by the server only: no page asks for them.
+revoke select on public.solved_problems, public.topic_ratings from authenticated;
+-- The profile page shows these columns and no others.
+revoke select on public.login_events, public.problem_locks from authenticated;
+grant select (id, user_id, occurred_at, method, device, ip) on public.login_events to authenticated;
+grant select (user_id, problem_id) on public.problem_locks to authenticated;
+
+-- Postgres lets everybody (PUBLIC) call a new function, and that default cannot be taken
+-- back for one schema only. So: close them all, then open the ones a browser calls. A new
+-- function for the browser has to be added to this list.
+do $$
+declare
+  f record;
+begin
+  for f in
+    select p.oid::regprocedure as name from pg_catalog.pg_proc p
+     where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+       and pg_catalog.pg_get_userbyid(p.proowner) = current_user
+       and not exists (select 1 from pg_catalog.pg_depend d where d.classid = 'pg_catalog.pg_proc'::regclass and d.objid = p.oid and d.deptype = 'e')
+  loop
+    execute format('revoke all on function %s from public, anon, authenticated', f.name);
+  end loop;
+end
+$$;
+grant execute on function public.username_available(text) to anon, authenticated;
+grant execute on function public.set_placement_level(integer) to authenticated;
+grant execute on function public.claim_profile(text, text) to authenticated;
+grant execute on function public.session_is_open() to authenticated; -- the policies call it
