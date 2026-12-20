@@ -13,9 +13,9 @@ export interface Payer {
 }
 
 /** Reserves the worst case, calls the model, charges the real cost. */
-export async function paidAsk(payer: Payer, messages: AiMessage[], options: AskOptions & { signal: AbortSignal }) {
+export async function paidAsk(payer: Payer, messages: AiMessage[], options: AskOptions & { signal: AbortSignal; once?: boolean }) {
   const worst = messages.reduce((sum, m) => sum + estimateTokens(m.content), 0) + options.maxTokens;
-  const held = await reserve(createAdminClient(), payer.id, payer.address, worst);
+  const held = await reserve(createAdminClient(), payer.id, payer.address, worst, options.once);
   return spend(held, options.signal, () => ask(messages, options));
 }
 

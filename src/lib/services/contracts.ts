@@ -163,6 +163,8 @@ export interface CodeforcesService {
 export interface GenerateRequest {
   topic: TopicId;
   rating: number;
+  /** A skill of the student's path: the problem then comes from a real task of their field. */
+  skill?: string;
 }
 
 export interface AiService {

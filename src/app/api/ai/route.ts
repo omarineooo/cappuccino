@@ -3,11 +3,12 @@ import { getProblem } from "@/lib/data/problems";
 import { TOPICS } from "@/lib/data/topics";
 import { reserve, spend } from "@/lib/server/ai/budget";
 import { chatMessages } from "@/lib/server/ai/chat";
-import { buildProblem, storeProblem } from "@/lib/server/ai/factory";
+import { buildProblem, storeProblem, type Scenario } from "@/lib/server/ai/factory";
 import { asInt, asObject, asText, looksLikeCode, parseJsonObject } from "@/lib/server/ai/parse";
 import { explain, paidAsk, startTalking, tutorAnswer } from "@/lib/server/ai/paid";
 import { aiConfigured } from "@/lib/server/ai/providers";
 import { writeHints } from "@/lib/server/ai/skills";
+import { findSkill, problemsLeft } from "@/lib/server/path/state";
 import { requireUser, tooMany } from "@/lib/server/guard";
 import { judge0Endpoint } from "@/lib/server/judge0-endpoint";
 import { clientIp, ipKey, rateLimit, readJson } from "@/lib/server/limits";
@@ -142,12 +143,16 @@ const BUILD_MS = 240_000;
 const MAX_BUILDS = 2;
 const building = new Set<string>();
 
-async function generate(user: { id: string; address: string }, topic: TopicId, rating: number, signal: AbortSignal, send: (event: AiStreamEvent) => void): Promise<Problem> {
+async function generate(user: { id: string; address: string }, topic: TopicId, rating: number, signal: AbortSignal, send: (event: AiStreamEvent) => void, skill?: Scenario): Promise<Problem> {
   const db = createAdminClient();
   if (!db || !judge0Endpoint()) return generateUnproven(user, topic, rating, signal, send);
 
+  if ((await problemsLeft(db, user.id)) < 1) throw new PublicError("You have today's problems already. Solve them, and come back tomorrow.");
+
   // A finished problem from the stock is instant and free.
-  const { data: claimed, error } = await db.rpc("claim_problem", { p_user: user.id, p_topic: topic, p_rating: rating });
+  const { data: claimed, error } = await (skill
+    ? db.rpc("claim_skill_problem", { p_user: user.id, p_skill: skill.id, p_rating: rating })
+    : db.rpc("claim_problem", { p_user: user.id, p_topic: topic, p_rating: rating }));
   if (error) console.error("[ai] stock not read", error.message);
   if (claimed) {
     const ready = await findProblem(user.id, claimed as string);
@@ -160,7 +165,7 @@ async function generate(user: { id: string; address: string }, topic: TopicId, r
   try {
     const held = await reserve(db, user.id, user.address, BUILD_TOKENS);
     const outcome = await spend(held, signal, () =>
-      buildProblem(topic, rating, { signal, deadline: Date.now() + BUILD_MS, tokens: BUILD_TOKENS, onStage: (stage) => send({ type: "stage", stage }) }),
+      buildProblem(topic, rating, { signal, deadline: Date.now() + BUILD_MS, tokens: BUILD_TOKENS, onStage: (stage) => send({ type: "stage", stage }) }, skill),
     );
     if (!outcome.problem) {
       console.warn(`[ai] problem dropped: ${outcome.reason}`);
@@ -279,10 +284,19 @@ export async function POST(request: Request) {
     if (typeof body.topic !== "string" || !TOPIC_IDS.has(body.topic)) return jsonError(400, "bad_request", "Unknown topic.");
     const wait = rateLimit(`ai:gen:${user.id}`, 5, 600_000) || rateLimit(`aigenday:${user.id}`, 30, DAY);
     if (wait) return tooMany(wait);
-    const topic = body.topic as TopicId;
+    let topic = body.topic as TopicId;
     const rating = asInt(body.rating, 1000, 800, 2400);
+    let skill: Scenario | undefined;
+    if (body.skill !== undefined) {
+      // The browser names a skill of its own path; what the skill is comes from us.
+      const db = createAdminClient();
+      const found = db && typeof body.skill === "string" ? await findSkill(db, user.id, body.skill) : null;
+      if (!found) return jsonError(400, "bad_request", "This skill is not in your path.");
+      topic = found.topic;
+      skill = found;
+    }
     return stream(async (send) => {
-      const problem = await generate(user, topic, rating, request.signal, send);
+      const problem = await generate(user, topic, rating, request.signal, send, skill);
       send({ type: "stage", stage: 3 });
       send({ type: "problem", problem });
     });

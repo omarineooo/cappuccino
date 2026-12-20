@@ -35,6 +35,8 @@ can only read their own rows. Section 9 adds `solved_problems` (a problem counts
 once), `problem_locks` (anti-cheat), `set_placement_level()` (the placement
 level, once) and `award_solve()` (level gain after a verified Accepted, called by
 the server only).
+Section 10b adds `learning_paths` (My path: server only). Without it only that page
+fails; the rest of the site works.
 
 ## 3. Make the 6-digit code actually arrive
 

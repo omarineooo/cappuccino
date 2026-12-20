@@ -26,7 +26,7 @@ async function* call(body: AiRequestBody): AsyncGenerator<AiStreamEvent> {
 export const liveAi: AiService = {
   async generateProblem(req, onStage) {
     try {
-      for await (const event of call({ action: "generate", topic: req.topic, rating: req.rating })) {
+      for await (const event of call({ action: "generate", topic: req.topic, rating: req.rating, ...(req.skill ? { skill: req.skill } : {}) })) {
         if (event.type === "stage") onStage?.(event.stage);
         else if (event.type === "problem") return event.problem;
       }

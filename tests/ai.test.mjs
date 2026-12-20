@@ -89,8 +89,20 @@ test("a repeated prompt is charged even when the provider cached it", async () =
 
 test("budget: parallel calls cannot spend the same remainder", async () => {
   const user = `p${Math.random()}`;
-  const all = await Promise.allSettled(Array.from({ length: 40 }, () => reserve(null, user, user, 5_000)));
-  assert.equal(all.filter((r) => r.status === "fulfilled").length, 20); // 100,000 / 5,000
+  const all = await Promise.allSettled(Array.from({ length: 60 }, () => reserve(null, user, user, 5_000)));
+  assert.equal(all.filter((r) => r.status === "fulfilled").length, 40); // 200,000 / 5,000
+});
+
+test("a model's JSON with one brace too many is still read", () => {
+  assert.deepEqual(parseJsonObject('Here: {"a":{"b":1}}}'), { a: { b: 1 } });
+  assert.equal(parseJsonObject('{"a":'), null);
+});
+
+test("budget: research for a path has its own small budget", async () => {
+  const user = `r${Math.random()}`;
+  await reserve(null, user, user, 30_000, true);
+  await assert.rejects(reserve(null, user, user, 1, true));
+  await reserve(null, user, user, 200_000); // the day is untouched
 });
 
 test("budget: hanging up keeps the full reservation, a failed model gives it back", async () => {
@@ -103,10 +115,10 @@ test("budget: hanging up keeps the full reservation, a failed model gives it bac
   stop.abort();
   const a = `a${Math.random()}`;
   await spend(await reserve(null, a, a, 20_000), stop.signal, async () => { throw new AiError("cancelled", 0); }).catch(() => {});
-  assert.equal(await left(a), 80);
+  assert.equal(await left(a), 180);
   const b = `b${Math.random()}`;
   await spend(await reserve(null, b, b, 20_000), new AbortController().signal, async () => { throw new AiError("down", 0); }).catch(() => {});
-  assert.equal(await left(b), 100);
+  assert.equal(await left(b), 200);
 });
 
 test("budget: a broken database refuses instead of giving free calls", async () => {

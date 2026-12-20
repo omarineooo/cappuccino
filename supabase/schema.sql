@@ -664,6 +664,8 @@ grant all on public.solve_sessions to service_role;
 -- that nobody can see (owner is null).
 alter table public.problems add column if not exists owner uuid references auth.users (id) on delete set null;
 alter table public.problems add column if not exists owned_at timestamptz;
+-- The skill of a learning path this problem trains (section 10b). Not readable from a browser.
+alter table public.problems add column if not exists skill text;
 create index if not exists problems_owner_idx on public.problems (owner) where source = 'barista';
 
 drop policy if exists "problems: read all" on public.problems;
@@ -760,7 +762,7 @@ begin
   update public.problems set owner = p_user, owned_at = now()
    where id = (
      select id from public.problems
-      where source = 'barista' and owner is null and owned_at is null
+      where source = 'barista' and owner is null and owned_at is null and skill is null
         and p_topic = any (tags) and abs(rating - p_rating) <= 200
       order by abs(rating - p_rating), id limit 1 for update skip locked)
   returning id into v_id;
@@ -861,6 +863,69 @@ drop trigger if exists problem_locks_limit on public.problem_locks;
 create trigger problem_locks_limit before insert on public.problem_locks
   for each row execute function public.limit_problem_locks();
 revoke all on function public.limit_problem_locks() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 10b. Learning paths: the field a student picked and the skills inside it
+--    Written and read by the server only. How well a skill goes is not stored: it is
+--    worked out from problems (skill) and problem_progress, which a browser cannot write.
+-- ---------------------------------------------------------------------------
+create table if not exists public.learning_paths (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  field text check (char_length(field) <= 40),
+  -- A focus of our catalogue, or null when the student wrote their own: then skills holds it.
+  focus text check (char_length(focus) <= 40),
+  title jsonb,
+  about text check (char_length(about) <= 60),
+  skills jsonb check (pg_column_size(skills) <= 20000),
+  custom_used integer not null default 0,
+  updated_at timestamptz not null default now()
+);
+alter table public.learning_paths enable row level security;
+revoke all on public.learning_paths from anon, authenticated;
+grant all on public.learning_paths to service_role;
+
+-- Takes one of the few self-written paths an account has for life. False when none is left.
+create or replace function public.take_custom_path(p_user uuid, p_limit integer)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.learning_paths (user_id, custom_used) values (p_user, 1)
+    on conflict (user_id) do update set custom_used = public.learning_paths.custom_used + 1
+    where public.learning_paths.custom_used < p_limit;
+  return found;
+end
+$$;
+-- Gives it back when the failure was ours.
+create or replace function public.return_custom_path(p_user uuid)
+returns void language sql security definer set search_path = '' as $$
+  update public.learning_paths set custom_used = greatest(0, custom_used - 1) where user_id = p_user;
+$$;
+
+-- claim_problem() for one skill, with the same daily share of the stock.
+create or replace function public.claim_skill_problem(p_user uuid, p_skill text, p_rating integer)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_id text;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('claim:' || p_user::text, 0));
+  if (select count(*) from public.problems where owner = p_user and owned_at > now() - interval '1 day') >= 5 then
+    return null;
+  end if;
+  update public.problems set owner = p_user, owned_at = now()
+   where id = (
+     select id from public.problems
+      where source = 'barista' and owner is null and owned_at is null
+        and skill = p_skill and abs(rating - p_rating) <= 300
+      order by abs(rating - p_rating), id limit 1 for update skip locked)
+  returning id into v_id;
+  return v_id;
+end
+$$;
+revoke all on function public.take_custom_path(uuid, integer) from public, anon, authenticated;
+revoke all on function public.return_custom_path(uuid) from public, anon, authenticated;
+revoke all on function public.claim_skill_problem(uuid, text, integer) from public, anon, authenticated;
+grant execute on function public.take_custom_path(uuid, integer) to service_role;
+grant execute on function public.return_custom_path(uuid) to service_role;
+grant execute on function public.claim_skill_problem(uuid, text, integer) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 11. Do not publish a description of the API
