@@ -637,6 +637,24 @@ grant execute on function public.award_solve(uuid, text, integer, boolean) to se
 revoke all on function public.level_gain(integer, integer, boolean) from public, anon;
 grant execute on function public.level_gain(integer, integer, boolean) to authenticated, service_role;
 
+-- What the server saw being typed for a problem, and the question it asked after
+-- Accepted. Points need both. No browser reads or writes this table: the code in it
+-- is the proof, and the question holds its own answers.
+create table if not exists public.solve_sessions (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  problem_id text not null check (char_length(problem_id) <= 64),
+  sid uuid not null,
+  seq integer not null default 0,
+  journal jsonb not null,
+  asked integer not null default 0,
+  question jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, problem_id)
+);
+alter table public.solve_sessions enable row level security;
+revoke all on public.solve_sessions from anon, authenticated;
+grant all on public.solve_sessions to service_role;
+
 -- ---------------------------------------------------------------------------
 -- 10. Barista AI: private problems, hints, topic ratings and the token budget.
 --    Every table here is written by the server only.
