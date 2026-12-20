@@ -2,32 +2,65 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, m } from "motion/react";
 import { Check, Lock } from "lucide-react";
 import type { TopicId } from "@/lib/types";
 import { TOPICS } from "@/lib/data/topics";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
 import { services } from "@/lib/services";
+import { createQueryCache } from "@/lib/query-cache";
 import { cn, rankFor } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { BrewingCup } from "@/components/widgets/BrewingCup";
 import { TimeAgo } from "@/components/ui/TimeAgo";
 
+/**
+ * The server's suggestion for this student, kept for five minutes: coming back to
+ * the Barista page should not ask the plan endpoint again.
+ */
+const planCache = createQueryCache<{ topic: TopicId; rating: number } | null>(5 * 60_000, 8);
+
 export function BaristaView() {
   const { d, dir } = useI18n();
   const params = useSearchParams();
   const { brewed, addBrewed, user, solvedIds } = useApp();
-  const initialTopic = (TOPICS.find((t) => t.id === params.get("topic"))?.id ?? "greedy") as TopicId;
-  const [topic, setTopic] = useState<TopicId>(initialTopic);
+  const asked = TOPICS.find((t) => t.id === params.get("topic"))?.id;
+  const [chosen, setTopic] = useState<TopicId | null>(asked ?? null);
+  // The server's suggestion, used until the student picks something.
+  const [next, setNext] = useState<{ topic: TopicId; rating: number } | null>(null);
+  const topic = chosen ?? next?.topic ?? "greedy";
   // null until the user moves the slider: follows their level, which only exists after hydration
   const [picked, setPicked] = useState<number | null>(null);
-  const rating = picked ?? Math.min(2000, Math.max(800, Math.round((user?.level ?? 1000) / 100) * 100));
+  const rating = picked ?? (chosen === null && next ? next.rating : null) ?? Math.min(2000, Math.max(800, Math.round((user?.level ?? 1000) / 100) * 100));
   const [failed, setFailed] = useState(false);
   const [stage, setStage] = useState<number | null>(null);
   const [fresh, setFresh] = useState<string | null>(null);
   const stagesRef = useRef<HTMLDivElement>(null);
+
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let live = true;
+    const key = `plan:${userId}`;
+    const hit = planCache.get(key);
+    const suggestion =
+      hit !== undefined
+        ? Promise.resolve(hit)
+        : services.ai.plan().then((plan) => {
+            const fresh = plan?.next ?? null;
+            planCache.set(key, fresh);
+            return fresh;
+          });
+    suggestion.then(
+      (value) => live && setNext(value),
+      () => {}, // only a suggestion: the page works without it
+    );
+    return () => {
+      live = false;
+    };
+  }, [userId]);
 
   const brew = async () => {
     setFailed(false);
@@ -113,7 +146,7 @@ export function BaristaView() {
 
           <AnimatePresence>
             {brewing && (
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
@@ -139,7 +172,7 @@ export function BaristaView() {
                     ))}
                   </ol>
                 </div>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </section>
@@ -159,7 +192,7 @@ export function BaristaView() {
             <ul className="mt-5 space-y-2">
               <AnimatePresence initial={false}>
                 {brewed.map((p) => (
-                  <motion.li
+                  <m.li
                     key={p.id}
                     layout
                     initial={{ opacity: 0, y: -20, scale: 0.96 }}
@@ -190,7 +223,7 @@ export function BaristaView() {
                         <span className="rounded-full bg-espresso px-3 py-1 text-xs font-semibold text-crema">{d.barista.open}</span>
                       </span>
                     </Link>
-                  </motion.li>
+                  </m.li>
                 ))}
               </AnimatePresence>
             </ul>

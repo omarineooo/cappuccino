@@ -35,6 +35,8 @@ can only read their own rows. Section 9 adds `solved_problems` (a problem counts
 once), `problem_locks` (anti-cheat), `set_placement_level()` (the placement
 level, once) and `award_solve()` (level gain after a verified Accepted, called by
 the server only).
+Section 10b adds `learning_paths` (My path: server only). Without it only that page
+fails; the rest of the site works.
 
 ## 3. Make the 6-digit code actually arrive
 
@@ -52,6 +54,11 @@ Three settings in **Authentication**:
 
    The default template only has `{{ .ConfirmationURL }}`, which sends a link
    instead of a code — the code box would then never get a number to check.
+
+   **Remove `{{ .ConfirmationURL }}` from this template.** Opening that link confirms
+   the address at Supabase before our code runs. If a stranger registered the address
+   first and the link is opened on another device, their password stays on the account.
+   Only the code path can always replace it.
 3. **SMTP (recommended before you demo it).** The built-in Supabase sender is
    rate-limited to a couple of messages per hour and often lands in spam. Set a
    custom SMTP under **Project Settings → Authentication → SMTP** (Resend,
@@ -61,6 +68,15 @@ Three settings in **Authentication**:
    with an email code" gets a number too. Until you have custom SMTP the
    templates cannot be edited: the default email then carries a link instead,
    and that works as well — it goes through `/auth/callback` and signs in.
+
+   **Settings that stop account theft** (Authentication → Sign In / Providers → Email):
+   - **Email OTP length: 8** and **expiration: 600 seconds**. Wrong guesses do not use a
+     code up, and Supabase limits guesses per address only, so somebody with many
+     addresses can try a large part of all 6-digit codes while one is valid.
+   - **Minimum password length: 8**.
+   - **Require current password** when changing it: ON. The profile page sends it. Without
+     this, a session left open on a shared computer is enough to take the account.
+   - **Secure email change: ON**, so that a new address is confirmed from the old one too.
 5. **URL Configuration → Redirect URLs**: add `http://localhost:3000/**` and
    your production address (`https://your-domain/**`). Without it, Google,
    GitHub and email links fall back to the Site URL and lose the next page.
@@ -81,11 +97,27 @@ page in **Sign In / Providers**).
 The app sends the student back through `/auth/callback`, which trades the code
 for a session and records the sign-in.
 
+## 3c. Bot protection with Cloudflare Turnstile
+
+Every limit on the site is per account, so accounts must not be free for scripts.
+Turnstile is Cloudflare's free CAPTCHA replacement; most students see nothing.
+The site does not need to be behind Cloudflare.
+
+1. dash.cloudflare.com → **Turnstile** → Add widget. Mode **Managed**, hostnames:
+   your domain (and `localhost` for development).
+2. Put the **Site key** in `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and **deploy**. It is
+   read at build time, so a restart is not enough.
+3. Only then: Supabase → **Authentication → Attack Protection** → Enable CAPTCHA
+   protection → Turnstile → paste the **Secret key** → Save.
+
+The order matters: with step 3 first, nobody can sign in until the new build is
+live. To switch it off, undo step 3 first. Google and GitHub sign-in do not use it.
+
 ## 4. Try it
 
 Sign up with a username, an email you can open, and a password of 8+ characters.
 The form says "Available" or "already taken" before submitting. After submitting,
-the 6-digit box appears; the code is valid for one hour.
+the code box appears; the code is valid for 10 minutes with the settings in step 3.
 
 If a sign-up fails, the dashboard shows the reason under
 **Authentication → Users** and **Logs → Auth logs**.
@@ -153,6 +185,7 @@ Three things worth knowing:
 | This email already has an account | Supabase does not reveal addresses, so the form says this when the sign-up returns no identity. Sign in instead. |
 | The code is wrong or has expired | Wrong digits, or older than an hour. Send a new code. |
 | Too many tries | Built-in email rate limit. Wait a minute, or set custom SMTP. |
+| We could not check that you are human | An ad blocker stopped challenges.cloudflare.com, the hostname is missing in the Turnstile widget, or the two keys are from different widgets. |
 | Accounts are not connected yet | `NEXT_PUBLIC_SUPABASE_URL` / `ANON_KEY` are missing in `.env.local`. |
 
 ---
@@ -163,7 +196,7 @@ Three things worth knowing:
 2. حطهم في `.env.local` (المفتاحين الأولانيين بـ `NEXT_PUBLIC_`، ومفتاح `service_role` من غير `NEXT_PUBLIC_` لأنه سري وبيفتح كل الجداول).
 3. افتح **SQL Editor** والصق `supabase/schema.sql` كله واضغط **Run**. آمن تشغله تاني في أي وقت.
 4. **Authentication → Providers → Email**: خلي **Confirm email** شغال.
-5. **Authentication → Emails → Confirm signup**: ضيف `{{ .Token }}` في القالب. القالب الافتراضي بيبعت لينك بس، من غير الكود.
+5. **Authentication → Emails → Confirm signup**: ضيف `{{ .Token }}` في القالب. القالب الافتراضي بيبعت لينك بس، من غير الكود. وامسح `{{ .ConfirmationURL }}` منه: اللينك ممكن يسيب كلمة سر حد تاني على الحساب.
 6. يفضل تحط SMTP خاص بك، لأن إيميل Supabase الافتراضي محدود (رسالتين في الساعة) وبيقع في الـ spam.
 7. جرّب تسجيل حساب بإيميلك، وبعدها هتلاقي الكود في الإيميل، وسجل الدخول بيتسجل في صفحتك.
 

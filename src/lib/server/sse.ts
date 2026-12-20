@@ -1,4 +1,7 @@
 import type { ApiErrorBody } from "@/lib/services/protocol";
+import { PublicError } from "./public-error.ts";
+
+export { PublicError };
 
 /**
  * Server helpers for the streaming API routes.
@@ -11,9 +14,6 @@ const HEADERS = {
   "cache-control": "no-cache, no-transform",
   "x-accel-buffering": "no",
 } as const;
-
-/** An error whose message was written by us and is safe to show. */
-export class PublicError extends Error {}
 
 /**
  * Wraps a producer in a `text/event-stream` response. The producer pushes events

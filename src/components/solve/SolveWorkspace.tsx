@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, Lock, MessageCircle, Play, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
-import type { ChatMessage, JudgeResult, Language, Problem } from "@/lib/types";
+import type { ChatMessage, JudgeResult, Language, Problem, SolveProof } from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
 import { useHydrated } from "@/lib/persistent";
@@ -22,6 +22,8 @@ import { LANGUAGES, STARTER } from "./starter";
 import { LevelUp } from "./LevelUp";
 import { BaristaFab } from "@/components/barista/BaristaFab";
 import { takeAbandonedSolve, useSolveGuard, type Violation } from "@/lib/useSolveGuard";
+import { answerProof, useSolveJournal } from "@/lib/useSolveJournal";
+import { ProofQuestion } from "./ProofQuestion";
 import type { LevelAward } from "@/lib/level";
 
 const CodeEditor = dynamic(() => import("./CodeEditor"), {
@@ -43,7 +45,7 @@ export function SolveWorkspace({
   backHref?: string;
 }) {
   const { d, locale } = useI18n();
-  const { addSubmission, lockProblem, lockedIds, solvedIds, locks, findProblem } = useApp();
+  const { addSubmission, lockProblem, lockedIds, solvedIds, locks, findProblem, applyAward } = useApp();
   const placement = mode === "placement";
 
   const [lang, setLang] = useState<Language>("cpp");
@@ -72,6 +74,11 @@ export function SolveWorkspace({
   // A problem solved before is free practice; everything else is proctored.
   const proctored = !placement && !solvedIds.has(problem.id);
   const armed = proctored && started && !locked;
+  const [question, setQuestion] = useState<Extract<SolveProof, { status: "question" }> | null>(null);
+  /** Why an Accepted gave no points, or that the question was missed. */
+  const [notice, setNotice] = useState<string | null>(null);
+  // The placement test starts from clean code, so its journal does too.
+  const journal = useSolveJournal(problem.id, lang, services.auth.isLive && !locked && (placement || started || !proctored), placement);
 
   const onViolation = useCallback(
     (v: Violation) => {
@@ -102,6 +109,7 @@ export function SolveWorkspace({
   const changeLang = (l: Language) => {
     setLang(l);
     setCode(null);
+    journal.record([{ l }]);
     setJudge({ phase: "idle" });
   };
 
@@ -115,7 +123,8 @@ export function SolveWorkspace({
     [problem.id, lang, placement],
   );
 
-  const running = judge.phase === "running";
+  const [syncing, setSyncing] = useState(false);
+  const running = syncing || judge.phase === "running";
 
   const run = async (judgeMode: "samples" | "full") => {
     if (running) return;
@@ -126,15 +135,26 @@ export function SolveWorkspace({
       return;
     }
     setError(null);
+    setNotice(null);
+    if (judgeMode === "full") {
+      setSyncing(true);
+      const wait = await journal.settle();
+      setSyncing(false);
+      if (wait > 0) {
+        setNotice(d.proof.wait.replace("{n}", String(wait)));
+        return;
+      }
+    }
     setTab("code");
     explainAbort.current?.abort();
     setExplain(null);
     setJudge({ phase: "running", test: 0, total: judgeMode === "samples" ? problem.samples.length : 1, mode: judgeMode });
     let result: JudgeResult;
+    let proof: SolveProof | undefined;
     try {
-      result = await services.judge.judge({ problem, language: lang, code, mode: judgeMode, record: judgeMode === "full" && !placement }, (test, total) =>
+      ({ proof, ...result } = await services.judge.judge({ problem, language: lang, code, mode: judgeMode, record: judgeMode === "full" && !placement }, (test, total) =>
         setJudge({ phase: "running", test, total, mode: judgeMode }),
-      );
+      ));
     } catch (failure) {
       // A refused submission, an exhausted judge quota or a judge fault: say it
       // and go back to idle instead of leaving "Judging" on screen forever.
@@ -180,6 +200,8 @@ export function SolveWorkspace({
           createdAt: new Date().toISOString(),
         });
         if (gained) setAward(gained);
+        if (proof?.status === "question") setQuestion(proof);
+        else if (proof) setNotice(d.proof.reasons[proof.reason]);
       }
       onJudged?.(result);
     }
@@ -193,7 +215,7 @@ export function SolveWorkspace({
     let text = "";
     try {
       for await (const chunk of services.ai.chat(
-        { problem, code, result, locale, mode: "explain", solved: solvedIds.has(problem.id) },
+        { problem, code, language: lang, result, locale },
         [{ id: uid("m"), role: "user", content: d.chat.explainPrompt }],
         controller.signal,
       )) {
@@ -225,6 +247,18 @@ export function SolveWorkspace({
     setChatOpen(true);
   };
 
+  const answer = async (answers: string[]) => {
+    if (!question) return;
+    const reply = await answerProof(problem.id, question, answers);
+    setQuestion(null);
+    if (reply?.correct) {
+      if (reply.award?.gained) {
+        applyAward(reply.award);
+        setAward(reply.award);
+      }
+    } else setNotice(!reply ? d.proof.lost : reply.left > 0 ? d.proof.wrong.replace("{n}", String(reply.left)) : d.proof.reasons.questions);
+  };
+
   /** The only thing that clears a saved draft: he asks for it. */
   const resetCode = () => {
     clearCode(problem.id, lang);
@@ -234,6 +268,7 @@ export function SolveWorkspace({
     setJudge({ phase: "idle" });
     setError(null);
     setCode(STARTER[lang]);
+    journal.reset(lang);
   };
 
   if (locked) {
@@ -294,7 +329,8 @@ export function SolveWorkspace({
               {problem.title}
             </h2>
             <p className="mt-1 text-sm font-semibold text-caramel">{d.guard.title}</p>
-            <p className="mt-4 text-sm text-crema/75">{d.guard.lead}</p>
+            <p className="mt-4 text-sm text-crema/75">{d.proof.rule}</p>
+            <p className="mt-3 text-sm text-crema/75">{d.guard.lead}</p>
             <ul className="mt-3 space-y-2 text-sm">
               {d.guard.rules.map((rule) => (
                 <li key={rule} className="flex items-start gap-2">
@@ -438,9 +474,17 @@ export function SolveWorkspace({
             language={lang}
             blockPaste={placement || armed}
             onBlockedAction={onBlockedAction}
+            onEdits={journal.record}
             ariaLabel={d.solve.editor}
           />
         </div>
+
+        {notice && (
+          <p className="flex items-center gap-2 bg-caramel/15 px-4 py-2 text-sm text-caramel" role="status">
+            <ShieldCheck className="size-4 shrink-0" aria-hidden />
+            {notice}
+          </p>
+        )}
 
         <VerdictPanel state={judge} onAsk={placement ? undefined : ask} lastResult={saved} explain={explain} onContinue={placement ? undefined : continueExplain} />
       </section>
@@ -449,6 +493,7 @@ export function SolveWorkspace({
           and a floating one would cover the verdict panel. */}
       {!placement && !chatOpen && <BaristaFab onClick={() => setChatOpen(true)} className="bottom-[5.25rem] lg:hidden" />}
 
+      {question && <ProofQuestion key={question.id} proof={question} onAnswer={answer} />}
       <LevelUp award={award} onClose={() => setAward(null)} nextHref={backHref ?? "/problems"} />
 
       {!placement && (
@@ -457,10 +502,10 @@ export function SolveWorkspace({
           onClose={() => setChatOpen(false)}
           problem={problem}
           code={source}
+          language={lang}
           result={judge.phase === "done" ? judge.result : lastResult}
           seed={seed}
           prefill={prefill}
-          solved={solvedIds.has(problem.id)}
         />
       )}
     </div>

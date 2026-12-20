@@ -13,6 +13,7 @@ import { BrewingCup } from "@/components/widgets/BrewingCup";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
 import { AuthError, services, type OAuthProvider } from "@/lib/services";
+import { enabledProviders } from "@/lib/services/supabase/auth";
 import { isValidUsername, normalizeUsername } from "@/lib/username";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +22,10 @@ type Step = "form" | "code";
 /** How an existing account signs in: a code emailed to it, or the password. */
 type Method = "code" | "password";
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+/** Supabase decides how long the emailed code is (its setting allows 6 to 10 digits). */
+const CODE_MIN = 6;
+const CODE_MAX = 10;
 
 export function AuthView() {
   const { d } = useI18n();
@@ -31,25 +36,12 @@ export function AuthView() {
   const [step, setStep] = useState<Step>("form");
   // A password works at any hour; emailed codes depend on the project's mail quota.
   const [method, setMethod] = useState<Method>("password");
-  /** Social sign-ins the project has switched on: no button for one that would fail. */
-  const [providers, setProviders] = useState<OAuthProvider[]>([]);
-  useEffect(() => {
-    let live = true;
-    services.auth.availableProviders().then((list) => live && setProviders(list));
-    return () => {
-      live = false;
-    };
-  }, []);
   /** Which flow the code screen finishes: a new account, or a passwordless sign-in. */
   const [codeFor, setCodeFor] = useState<"signup" | "signin">("signup");
   const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
-  const [form, setForm] = useState({
-    name: "",
-    username: "",
-    email: "",
-    password: "",
-    handle: "",
-  });
+  /** Providers this project has switched on. Null until the settings answer arrives. */
+  const [providers, setProviders] = useState<Set<OAuthProvider> | null>(null);
+  const [form, setForm] = useState({ name: "", username: "", email: "", password: "", handle: "" });
   const [errors, setErrors] = useState<Partial<Record<keyof typeof form, string>>>({});
   const [formError, setFormError] = useState<string | null>(params.get("error") === "oauth" ? d.auth.errOAuth : null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -72,6 +64,22 @@ export function AuthView() {
     const timer = setTimeout(() => setResendIn((n) => n - 1), 1000);
     return () => clearTimeout(timer);
   }, [resendIn]);
+
+  // Once per page load: a provider that is switched off must not be offered.
+  useEffect(() => {
+    let live = true;
+    enabledProviders().then(
+      (on) => {
+        if (live) setProviders(on);
+      },
+      () => {
+        // No answer: leave every button as it is.
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -102,6 +110,8 @@ export function AuthView() {
         return d.auth.errRateLimited;
       case "email_limit":
         return d.auth.errEmailLimit;
+      case "captcha":
+        return d.auth.errCaptcha;
       case "weak_password":
         return d.auth.errWeakPassword;
       case "not_configured":
@@ -230,7 +240,7 @@ export function AuthView() {
     e.preventDefault();
     if (busy) return;
     const digits = code.replace(/\D/g, "");
-    if (digits.length !== 6) {
+    if (digits.length < CODE_MIN) {
       setFormError(d.auth.errCode);
       return;
     }
@@ -241,7 +251,7 @@ export function AuthView() {
         finish(await services.auth.verifySignInCode(pendingEmail, digits), null);
         return;
       }
-      const user = await services.auth.verifySignUpCode(pendingEmail, digits);
+      const user = await services.auth.verifySignUpCode(pendingEmail, digits, form.password);
       const handle = form.handle.trim();
       if (handle) void services.profile.saveCodeforces(handle, cf.rating);
       finish(user, cf.rating);
@@ -375,19 +385,19 @@ export function AuthView() {
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 dir="ltr"
-                maxLength={6}
+                maxLength={CODE_MAX}
                 autoFocus
                 value={code}
                 onChange={(e) => {
-                  setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                  setCode(e.target.value.replace(/\D/g, "").slice(0, CODE_MAX));
                   if (formError) setFormError(null);
                 }}
                 error={formError ?? undefined}
                 hint={notice ?? undefined}
-                inputClassName="text-center text-xl font-bold tracking-[0.5em] tabular-nums"
+                inputClassName="text-center text-xl font-bold tracking-[0.3em] tabular-nums"
               />
 
-              <Button type="submit" size="lg" className="w-full" disabled={busy || code.replace(/\D/g, "").length !== 6}>
+              <Button type="submit" size="lg" className="w-full" disabled={busy || code.length < CODE_MIN}>
                 {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
                 {d.auth.codeSubmit}
               </Button>
@@ -418,31 +428,35 @@ export function AuthView() {
             </form>
           ) : (
             <form onSubmit={submit} noValidate className="mt-8 space-y-4">
-              {providers.length > 0 && (
-                <>
-                  <div className={cn("grid gap-2", providers.length > 1 && "sm:grid-cols-2")}>
-                    {providers.map((p) => (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {(["google", "github"] as const).map((p) => {
+                  // Off in the project's settings: the button would only land the
+                  // student on a raw JSON error, so it is shown as unavailable.
+                  const off = providers !== null && !providers.has(p);
+                  return (
+                    <div key={p}>
                       <motion.button
-                        key={p}
                         type="button"
                         onClick={() => oauth(p)}
-                        disabled={!!oauthBusy}
-                        whileHover={{ y: -2 }}
-                        whileTap={{ scale: 0.97 }}
-                        className="inline-flex h-12 items-center justify-center gap-2.5 rounded-full border border-espresso/12 bg-white/60 px-4 text-sm font-semibold text-espresso transition-colors hover:border-espresso/25 hover:bg-white disabled:opacity-60"
+                        disabled={!!oauthBusy || off}
+                        title={off ? d.auth.providerOff : undefined}
+                        whileHover={off ? undefined : { y: -2 }}
+                        whileTap={off ? undefined : { scale: 0.97 }}
+                        className="inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-full border border-espresso/12 bg-white/60 px-4 text-sm font-semibold text-espresso transition-colors hover:border-espresso/25 hover:bg-white disabled:opacity-60"
                       >
                         {oauthBusy === p ? <Loader2 className="size-4 animate-spin" aria-hidden /> : p === "google" ? <GoogleMark /> : <GithubMark />}
                         {p === "google" ? d.auth.withGoogle : d.auth.withGithub}
                       </motion.button>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-3 py-1 text-xs font-medium text-muted" aria-hidden>
-                    <span className="h-px flex-1 bg-espresso/10" />
-                    {d.auth.or}
-                    <span className="h-px flex-1 bg-espresso/10" />
-                  </div>
-                </>
-              )}
+                      {off && <p className="mt-1.5 text-center text-[11px] font-medium text-muted">{d.auth.providerOff}</p>}
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex items-center gap-3 py-1 text-xs font-medium text-muted" aria-hidden>
+                <span className="h-px flex-1 bg-espresso/10" />
+                {d.auth.or}
+                <span className="h-px flex-1 bg-espresso/10" />
+              </div>
 
               {mode === "signin" && (
                 <div className="flex gap-1 rounded-full bg-crema-2 p-1 text-sm" role="radiogroup" aria-label={d.auth.signInTab}>

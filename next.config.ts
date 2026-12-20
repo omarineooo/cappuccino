@@ -37,6 +37,9 @@ const supabaseOrigin = (() => {
   }
 })();
 
+/** Cloudflare Turnstile loads a script and a frame. Allowed only when it is switched on. */
+const turnstile = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ? " https://challenges.cloudflare.com" : "";
+
 /**
  * Pages are prerendered, so a per-request nonce is not possible and Next's inline
  * bootstrap needs 'unsafe-inline'. The policy still stops foreign scripts, data
@@ -44,11 +47,12 @@ const supabaseOrigin = (() => {
  */
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline'${turnstile}${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
   `connect-src 'self' blob: ${supabaseOrigin} ${supabaseOrigin.replace(/^http/, "ws")}${isDev ? " ws:" : ""}`.trim(),
+  `frame-src 'self'${turnstile}`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
@@ -79,7 +83,11 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   env: {
     NEXT_PUBLIC_JUDGE0_ENABLED: judgeEnabled(),
-    NEXT_PUBLIC_AI_ENABLED: switched(process.env.AI_API_KEY),
+    NEXT_PUBLIC_AI_ENABLED: switched(
+      ["AI_API_KEY", "AGNES_API_KEY", "NVIDIA_API_KEY", "OPENROUTER_API_KEY", "KILO_API_KEY", "COHERE_API_KEY"]
+        .map((name) => process.env[name]?.trim())
+        .find(Boolean),
+    ),
     NEXT_PUBLIC_CODEFORCES_ENABLED: switched(process.env.CODEFORCES_API_KEY ?? process.env.NEXT_PUBLIC_CODEFORCES_ENABLED),
   },
   cacheComponents: true,

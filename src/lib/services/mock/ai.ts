@@ -1,6 +1,7 @@
 import type { AiService } from "../contracts";
 import type { Problem, TopicId } from "@/lib/types";
 import { sleep, uid } from "@/lib/utils";
+import { requestHint } from "../hints";
 
 /**
  * DEMO BARISTA — no model is called.
@@ -69,7 +70,7 @@ export const mockAi: AiService = {
     }
     const make = TEMPLATES[topic] ?? fallback;
     return {
-      id: uid("brew"),
+      id: uid("brew").replace("_", "-"), // the judge accepts "brew-" ids
       source: "barista",
       rating,
       tags: [topic],
@@ -94,5 +95,19 @@ export const mockAi: AiService = {
       if (word.trim()) await sleep(18);
       yield word;
     }
+  },
+  async hint(problem, level) {
+    const own = [problem.steps.hint, problem.steps.idea, problem.steps.approach][level - 1];
+    if (own) {
+      await sleep(300);
+      return own;
+    }
+    // An archive problem from Supabase: the database no longer lets a browser select
+    // `steps`, so the server sends the one hint the student may see (and counts it).
+    return requestHint(problem.id, level);
+  },
+
+  async plan() {
+    return null;
   },
 };

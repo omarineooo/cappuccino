@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { usePathname } from "next/navigation";
-import { motion, useReducedMotion } from "motion/react";
+import { m, useReducedMotion } from "motion/react";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 import { useHydrated } from "@/lib/persistent";
@@ -16,7 +16,7 @@ export function BaristaMark({ animate = false, className = "size-7" }: { animate
   return (
     <svg viewBox="0 0 32 32" className={className} aria-hidden>
       {[10, 15, 20].map((x, i) => (
-        <motion.path
+        <m.path
           key={x}
           d={`M${x} 11c-1.6-1.8 1.6-3.2 0-5.4`}
           fill="none"
@@ -79,24 +79,14 @@ const enter = {
 export function BaristaFab({ onClick, className }: { onClick: () => void; className?: string }) {
   const { d } = useI18n();
   return (
-    <motion.button
-      type="button"
-      onClick={onClick}
-      className={cn(fabClass, className ?? ABOVE_TABS)}
-      aria-label={d.solve.baristaOpen}
-      {...enter}
-      whileHover={{ y: -3 }}
-    >
+    <m.button type="button" onClick={onClick} className={cn(fabClass, className ?? ABOVE_TABS)} aria-label={d.solve.baristaOpen} {...enter} whileHover={{ y: -3 }}>
       <FabBody label={d.chat.title} />
-    </motion.button>
+    </m.button>
   );
 }
 
-/**
- * Where the site-wide button stays hidden: solve pages have their own (which
- * knows the problem), and the placement test and sign-in have none.
- */
-const HIDDEN = [/^\/auth/, /^\/placement/, /^\/barista\/.+/, /^\/problems\/.+/];
+/** Where the site-wide button stays hidden: pages with their own Barista or none at all. */
+const HIDDEN = [/^\/auth/, /^\/placement/, /^\/barista(\/|$)/, /^\/problems\/.+/];
 
 /** Pages inside the app shell, which shows a tab bar on phones. */
 const OWN_TABS = [/^\/dashboard/, /^\/problems/, /^\/history/, /^\/profile/, /^\/barista/];
@@ -116,7 +106,7 @@ export function FloatingBarista() {
   return (
     <>
       {!open && (
-        <motion.button
+        <m.button
           type="button"
           onClick={() => {
             setUsed(true);
@@ -129,7 +119,7 @@ export function FloatingBarista() {
           whileHover={{ y: -3 }}
         >
           <FabBody label={d.chat.title} />
-        </motion.button>
+        </m.button>
       )}
       {used && <ChatPanel open={open} onClose={() => setOpen(false)} />}
     </>

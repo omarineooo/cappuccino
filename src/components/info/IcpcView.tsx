@@ -2,10 +2,11 @@
 
 import Image from "next/image";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { animate, motion, useReducedMotion, useScroll, useTransform } from "motion/react";
+import { animate, m, useReducedMotion, useScroll, useTransform } from "motion/react";
 import { ArrowUpRight, Minus, Plus } from "lucide-react";
 import { ButtonLink } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n/I18nProvider";
+import en, { type Dict } from "@/lib/i18n/en";
 import { cn } from "@/lib/utils";
 
 const ease = [0.22, 1, 0.36, 1] as const;
@@ -17,16 +18,18 @@ const HERO = {
   href: "https://commons.wikimedia.org/wiki/File:%D0%9A%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%B0_%D0%9C%D0%93%D0%A3_-_%D1%87%D0%B5%D0%BC%D0%BF%D0%B8%D0%BE%D0%BD%D1%8B_ICPC_2019_%D0%B8_2018.jpg",
 };
 const GALLERY = [
-  { src: "/icpc/ntu.webp", w: 1100, h: 785, credit: "Jillian Murphy / ICPCNews, CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:2010-02-05_contestants_from_the_National_Taiwan_University_at_International_Collegiate_Programming_Contest.jpg" },
-  { src: "/icpc/prague.webp", w: 1100, h: 733, credit: "ICPCNews, CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:2004_ACM-ICPC_World_Finals_in_Prague_-_contestants_including_Matei_Zaharia.jpg" },
-  { src: "/icpc/medals.webp", w: 1100, h: 825, credit: "ICPCNews, CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:ICPC_World_Champions_2001.jpg" },
-  { src: "/icpc/champs.webp", w: 1400, h: 933, credit: "David Hill, CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:ICPC_World_Champions_2004.jpg" },
+  { src: "/icpc/ntu.webp", credit: "Jillian Murphy / ICPCNews, CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:2010-02-05_contestants_from_the_National_Taiwan_University_at_International_Collegiate_Programming_Contest.jpg" },
+  { src: "/icpc/semi-final.webp", credit: "User-penguin, CC BY 4.0", href: "https://commons.wikimedia.org/wiki/File:ICPC_Semi-Final.jpg" },
+  { src: "/icpc/prague.webp", credit: "ICPCNews, CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:2004_ACM-ICPC_World_Finals_in_Prague_-_contestants_including_Matei_Zaharia.jpg" },
+  { src: "/icpc/harvard-2019.webp", credit: "icpcnews (Bob Smith), CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:ICPC_2019_Team_035_from_Harvard_University.jpg" },
+  { src: "/icpc/medals.webp", credit: "ICPCNews, CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:ICPC_World_Champions_2001.jpg" },
+  { src: "/icpc/itmo-2013.webp", credit: "Minsvyaz.ru / Randy Piland, CC BY 3.0", href: "https://commons.wikimedia.org/wiki/File:ITMO_University_team,_July_2013.jpg" },
 ] as const;
 
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 function Strip({ pinned, trackRef }: { pinned: boolean; trackRef?: React.Ref<HTMLDivElement> }) {
-  const { d } = useI18n();
+  const d = useDict();
   return (
     <div ref={trackRef} className={cn("flex gap-5 px-5 sm:px-8", pinned ? "w-max" : "snap-x snap-mandatory overflow-x-auto pb-4 [scrollbar-width:none]")}>
       {GALLERY.map((photo, i) => (
@@ -37,7 +40,7 @@ function Strip({ pinned, trackRef }: { pinned: boolean; trackRef?: React.Ref<HTM
           <div className="relative aspect-[4/3] overflow-hidden rounded-[28px] bg-night-2">
             <Image
               src={photo.src}
-              alt=""
+              alt={d.icpc.gallery[i]}
               fill
               sizes="(min-width: 768px) 46vw, 84vw"
               className="portrait object-cover transition-[filter,transform] duration-700 ease-out group-hover:scale-[1.04]"
@@ -59,7 +62,7 @@ function Strip({ pinned, trackRef }: { pinned: boolean; trackRef?: React.Ref<HTM
 }
 
 function GalleryHeading({ hint }: { hint: boolean }) {
-  const { d } = useI18n();
+  const d = useDict();
   return (
     <div className="mx-auto flex max-w-7xl items-end justify-between gap-6 px-5 sm:px-8">
       <div>
@@ -134,15 +137,27 @@ function PinnedGallery() {
     <section ref={outer} className="relative bg-night" style={{ height: `calc(100vh + ${distance}px)` }} aria-labelledby="gallery-title">
       <div className="sticky top-0 flex h-screen flex-col justify-center gap-8 overflow-hidden pt-20 pb-8">
         <GalleryHeading hint={false} />
-        <motion.div style={{ x }}>
+        <m.div style={{ x }}>
           <Strip pinned trackRef={track} />
-        </motion.div>
+        </m.div>
         <div className="mx-auto h-px w-full max-w-7xl px-5 sm:px-8" aria-hidden>
-          <motion.div className="h-px origin-[0%_50%] bg-caramel rtl:origin-[100%_50%]" style={{ scaleX: scrollYProgress }} />
+          <m.div className="h-px origin-[0%_50%] bg-caramel rtl:origin-[100%_50%]" style={{ scaleX: scrollYProgress }} />
         </div>
       </div>
     </section>
   );
+}
+
+/**
+ * The dictionary, with the ICPC block guaranteed.
+ *
+ * The type says the block is there. It was not, once: a bad merge dropped `icpc`
+ * from both files and this page crashed on `d.icpc.title`. A missing block now
+ * renders the English text instead of taking the page down.
+ */
+function useDict(): Dict {
+  const { d } = useI18n();
+  return (d as Partial<Dict>).icpc ? d : { ...d, icpc: en.icpc };
 }
 
 /** A contest clock that runs down from 5:00:00 once, fast, then settles. */
@@ -165,12 +180,12 @@ function ContestClock() {
     };
   }, [reduced]);
   const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  const s = secs % 60;
+  const mins = Math.floor((secs % 3600) / 60);
+  const secsPart = secs % 60;
   const pad = (n: number) => String(n).padStart(2, "0");
   return (
     <p className="font-mono text-6xl font-medium tabular-nums tracking-tight text-caramel sm:text-8xl lg:text-9xl" dir="ltr" aria-hidden>
-      {h}:{pad(m)}:{pad(s)}
+      {h}:{pad(mins)}:{pad(secsPart)}
     </p>
   );
 }
@@ -183,7 +198,7 @@ interface Row {
 
 /** Three problems, the way a scoreboard counts them. */
 function PenaltyCalc() {
-  const { d } = useI18n();
+  const d = useDict();
   const [rows, setRows] = useState<Row[]>([
     { solved: true, minute: 12, wrong: 0 },
     { solved: true, minute: 47, wrong: 2 },
@@ -271,7 +286,7 @@ function PenaltyCalc() {
 
 /** Fades up once on scroll. as="li" keeps lists valid. */
 function Reveal({ children, className, delay = 0, as = "div" }: { children: React.ReactNode; className?: string; delay?: number; as?: "div" | "li" }) {
-  const Tag = as === "li" ? motion.li : motion.div;
+  const Tag = as === "li" ? m.li : m.div;
   return (
     <Tag
       initial={{ opacity: 0, y: 28 }}
@@ -285,8 +300,34 @@ function Reveal({ children, className, delay = 0, as = "div" }: { children: Reac
   );
 }
 
+/** The last five finals. Host city and champion, each row linking to its own source. */
+const FINALS = [
+  { year: "2025", host: "Baku, Azerbaijan", champion: "St. Petersburg State University", team: "Polar Bear Transform", source: "https://news.icpc.global/wf2025/" },
+  { year: "2024", host: "Astana, Kazakhstan", champion: "Peking University", team: "Naive Birds", source: "https://news.icpc.global/wf2024/" },
+  { year: "2023", host: "Luxor, Egypt", champion: "Higher School of Economics", team: "FFTilted", source: "https://news.icpc.global/wf2023/" },
+  { year: "2022", host: "Luxor, Egypt", champion: "Peking University", team: "reborn as a vegetable dog", source: "https://news.icpc.global/wf2022/" },
+  { year: "2021", host: "Dhaka, Bangladesh", champion: "Massachusetts Institute of Technology", team: "ZERO-ONE", source: "https://news.icpc.global/wf2021/" },
+] as const;
+
+const RULES_URL = "https://icpc.global/worldfinals/rules/";
+const ECPC_URL = "https://icpc.global/regionals/finder/ECPC";
+
+function SourceLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="group inline-flex items-center gap-1 text-sm font-semibold text-mocha transition-colors hover:text-espresso"
+    >
+      {children}
+      <ArrowUpRight className="size-3.5 transition-transform group-hover:-translate-y-0.5 rtl:-scale-x-100" aria-hidden />
+    </a>
+  );
+}
+
 export function IcpcView() {
-  const { d } = useI18n();
+  const d = useDict();
   const reduced = useReducedMotion();
   const hero = useRef<HTMLElement>(null);
   const { scrollYProgress: heroProgress } = useScroll({ target: hero, offset: ["start start", "end start"] });
@@ -298,31 +339,31 @@ export function IcpcView() {
     <>
       <section ref={hero} className="grain relative isolate overflow-hidden bg-night pb-20 pt-36 text-crema sm:pt-44">
         {/* The real World Finals hall behind the clock, slowly drifting on scroll. */}
-        <motion.div className="absolute inset-0 -z-10" style={reduced ? undefined : { y: photoY, scale: photoScale }} aria-hidden>
+        <m.div className="absolute inset-0 -z-10" style={reduced ? undefined : { y: photoY, scale: photoScale }} aria-hidden>
           <Image src={HERO.src} alt="" fill priority sizes="100vw" className="object-cover opacity-55 [filter:grayscale(1)_sepia(0.5)_contrast(1.1)]" />
-        </motion.div>
+        </m.div>
         <div className="absolute inset-0 -z-10 bg-gradient-to-b from-night/70 via-night/80 to-night" aria-hidden />
         <div className="relative mx-auto max-w-7xl px-5 sm:px-8">
           {/* The clock reads left to right; the flex row puts it at the start edge in Arabic too. */}
           <div className="flex">
             <ContestClock />
           </div>
-          <motion.h1
+          <m.h1
             className="display mt-8 max-w-[14ch] text-5xl leading-[1.02] sm:text-7xl"
             initial={reduced ? false : { opacity: 0, y: 24 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 0.2, ease }}
           >
             {d.icpc.title}
-          </motion.h1>
-          <motion.p
+          </m.h1>
+          <m.p
             className="mt-5 max-w-xl text-lg text-crema/70"
             initial={reduced ? false : { opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.7, delay: 0.4, ease }}
           >
             {d.icpc.desc}
-          </motion.p>
+          </m.p>
           <a
             href="https://icpc.global"
             target="_blank"
@@ -335,23 +376,61 @@ export function IcpcView() {
 
           <ul className="mt-16 grid grid-cols-2 gap-px overflow-hidden rounded-[28px] bg-crema/10 lg:grid-cols-4" aria-label={d.icpc.formatTitle}>
             {d.icpc.format.map((f, i) => (
-              <motion.li
+              <m.li
                 key={f.label}
                 className="bg-night p-6 sm:p-8"
                 initial={reduced ? false : { opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.6, delay: 0.6 + i * 0.08, ease }}
               >
-                <p className="display text-4xl sm:text-5xl" dir="ltr">
+                <p className="display text-4xl sm:text-5xl rtl:text-end" dir="ltr">
                   {f.value}
                 </p>
                 <p className="mt-1 text-sm text-crema/60">{f.label}</p>
-              </motion.li>
+              </m.li>
             ))}
           </ul>
           <a href={HERO.href} target="_blank" rel="noreferrer" className="mt-6 inline-block text-xs text-crema/40 transition-colors hover:text-caramel">
             {d.icpc.heroCredit} · <span dir="ltr">{HERO.credit}</span>
           </a>
+
+          {/* The current finals: dates, host, the field, and the rules document behind them. */}
+          <m.div
+            className="mt-6 rounded-[28px] bg-crema/5 p-6 ring-1 ring-crema/10 sm:p-8"
+            initial={reduced ? false : { opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, delay: 0.9, ease }}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="display text-2xl text-crema sm:text-3xl">{d.icpc.finalsTitle}</h2>
+              <span className="rounded-full bg-caramel px-3 py-1 font-mono text-xs font-bold text-night" dir="ltr">
+                4-9 Apr 2027
+              </span>
+            </div>
+            <p className="mt-3 max-w-2xl text-crema/75">{d.icpc.finalsBody}</p>
+            <p className="mt-2 max-w-2xl text-sm text-crema/50">{d.icpc.finalsStats}</p>
+            <div className="mt-5 flex flex-wrap gap-x-6 gap-y-2">
+              <a
+                href={RULES_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="group inline-flex items-center gap-1.5 text-sm font-semibold text-caramel transition-colors hover:text-crema"
+              >
+                {d.icpc.finalsLink}
+                <ArrowUpRight className="size-4 transition-transform group-hover:-translate-y-0.5 rtl:-scale-x-100" aria-hidden />
+              </a>
+              <a
+                href={ECPC_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="group inline-flex items-center gap-1.5 text-sm font-semibold text-caramel transition-colors hover:text-crema"
+              >
+                {d.icpc.ecpcLink}
+                <ArrowUpRight className="size-4 transition-transform group-hover:-translate-y-0.5 rtl:-scale-x-100" aria-hidden />
+              </a>
+            </div>
+            <p className="mt-3 text-xs text-crema/40">{d.icpc.finalsRevision}</p>
+          </m.div>
         </div>
       </section>
       <div id="hero-end" aria-hidden />
@@ -365,6 +444,9 @@ export function IcpcView() {
               {d.icpc.scoringTitle}
             </h2>
             <p className="mt-5 max-w-prose text-lg leading-relaxed text-muted">{d.icpc.scoringBody}</p>
+            <p className="mt-4">
+              <SourceLink href={RULES_URL}>{d.icpc.rulesSource}</SourceLink>
+            </p>
           </Reveal>
           <Reveal delay={0.1}>
             <PenaltyCalc />
@@ -381,7 +463,7 @@ export function IcpcView() {
           </Reveal>
           {/* A real sequence, so the steps are numbered. */}
           <ol className="relative mt-12 grid gap-6 md:grid-cols-4">
-            <motion.span
+            <m.span
               className="absolute inset-x-0 top-5 hidden h-px origin-[0%_50%] bg-espresso/20 md:block rtl:origin-[100%_50%]"
               initial={{ scaleX: 0 }}
               whileInView={{ scaleX: 1 }}
@@ -391,16 +473,19 @@ export function IcpcView() {
             />
             {d.icpc.path.map((p, i) => (
               <Reveal as="li" key={p.title} delay={0.15 + i * 0.12} className="relative">
-                  <span className={cn("relative grid size-10 place-items-center rounded-full font-mono text-sm font-bold", i === 3 ? "bg-espresso text-crema" : "bg-crema text-espresso ring-1 ring-espresso/15")}>
-                    {i + 1}
-                  </span>
-                  <h3 className="mt-5 text-xl font-bold" dir="auto">
-                    {p.title}
-                  </h3>
-                  <p className="mt-1 text-muted">{p.body}</p>
+                <span className={cn("relative grid size-10 place-items-center rounded-full font-mono text-sm font-bold", i === 3 ? "bg-espresso text-crema" : "bg-crema text-espresso ring-1 ring-espresso/15")}>
+                  {i + 1}
+                </span>
+                <h3 className="mt-5 text-xl font-bold" dir="auto">
+                  {p.title}
+                </h3>
+                <p className="mt-1 text-muted">{p.body}</p>
               </Reveal>
             ))}
           </ol>
+          <Reveal delay={0.2} className="mt-10">
+            <SourceLink href={ECPC_URL}>{d.icpc.ecpcLink}</SourceLink>
+          </Reveal>
         </div>
       </section>
 
@@ -415,10 +500,10 @@ export function IcpcView() {
             <ul className="mt-8 divide-y divide-espresso/10">
               {d.icpc.verdicts.map((v, i) => (
                 <Reveal as="li" key={v.name} delay={i * 0.05} className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 py-4">
-                    <span className={cn("rounded-full bg-night px-3 py-1 font-mono text-sm", verdictTone[i])} dir="ltr">
-                      {v.name}
-                    </span>
-                    <span className="text-muted">{v.body}</span>
+                  <span className={cn("rounded-full bg-night px-3 py-1 font-mono text-sm", verdictTone[i])} dir="ltr">
+                    {v.name}
+                  </span>
+                  <span className="text-muted">{v.body}</span>
                 </Reveal>
               ))}
             </ul>
@@ -430,17 +515,57 @@ export function IcpcView() {
             <ul className="mt-8 space-y-4">
               {d.icpc.rules.map((r, i) => (
                 <Reveal as="li" key={r} delay={i * 0.05} className="flex gap-3 text-lg">
-                    <span className="mt-2.5 size-2 shrink-0 rounded-full bg-caramel" aria-hidden />
-                    {r}
+                  <span className="mt-2.5 size-2 shrink-0 rounded-full bg-caramel" aria-hidden />
+                  {r}
                 </Reveal>
               ))}
             </ul>
+            <Reveal delay={0.15} className="mt-6">
+              <SourceLink href={RULES_URL}>{d.icpc.rulesSource}</SourceLink>
+            </Reveal>
             <Reveal delay={0.2} className="mt-10">
               <ButtonLink href="/placement" size="lg">
                 {d.icpc.cta}
               </ButtonLink>
             </Reveal>
           </div>
+        </div>
+      </section>
+
+      <section className="bg-crema-2 py-24" aria-labelledby="archive-title">
+        <div className="mx-auto max-w-7xl px-5 sm:px-8">
+          <Reveal>
+            <h2 id="archive-title" className="display text-4xl sm:text-5xl">
+              {d.icpc.archiveTitle}
+            </h2>
+            <p className="mt-4 max-w-2xl text-muted">{d.icpc.archiveDesc}</p>
+          </Reveal>
+          <div className="mt-10 overflow-hidden rounded-[22px] bg-white shadow-[inset_0_0_0_1px_rgb(53_37_31/0.06)]">
+            <div className="hidden grid-cols-[5rem_1fr_1.4fr_6rem] gap-4 border-b border-espresso/10 px-5 py-3 text-xs font-bold uppercase tracking-wide text-muted sm:grid">
+              <span>{d.icpc.archiveYear}</span>
+              <span>{d.icpc.archiveHost}</span>
+              <span>{d.icpc.archiveChampion}</span>
+              <span className="text-end">{d.icpc.archiveSource}</span>
+            </div>
+            <ul className="divide-y divide-espresso/8">
+              {FINALS.map((f, i) => (
+                <Reveal as="li" key={f.year} delay={i * 0.04} className="grid gap-1 px-5 py-4 sm:grid-cols-[5rem_1fr_1.4fr_6rem] sm:items-center sm:gap-4">
+                  <span className="font-mono text-sm font-bold text-mocha" dir="ltr">
+                    {f.year}
+                  </span>
+                  <span className="text-sm text-muted">{f.host}</span>
+                  <span>
+                    <span className="font-semibold">{f.champion}</span>
+                    <span className="text-muted"> · {f.team}</span>
+                  </span>
+                  <span className="sm:text-end">
+                    <SourceLink href={f.source}>{d.icpc.archiveSource}</SourceLink>
+                  </span>
+                </Reveal>
+              ))}
+            </ul>
+          </div>
+          <p className="mt-4 text-xs text-muted">{d.icpc.archiveHostNote}</p>
         </div>
       </section>
     </>

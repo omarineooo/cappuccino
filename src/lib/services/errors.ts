@@ -14,6 +14,7 @@ export type AuthErrorCode =
   | "rate_limited"
   | "email_limit"
   | "weak_password"
+  | "captcha"
   | "not_configured"
   | "network"
   | "unknown";

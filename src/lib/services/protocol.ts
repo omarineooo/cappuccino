@@ -24,7 +24,7 @@ export type JudgeStreamEvent =
 
 export interface AiChatBody {
   action: "chat";
-  context: { problem?: Problem; code?: string; result?: JudgeResult; locale: "en" | "ar" };
+  context: { problem?: Problem; code?: string; language?: Language; result?: JudgeResult; locale: "en" | "ar" };
   messages: ChatMessage[];
 }
 
@@ -32,18 +32,38 @@ export interface AiGenerateBody {
   action: "generate";
   topic: TopicId;
   rating: number;
+  /** A skill of the caller's own path. The server then picks the topic itself. */
+  skill?: string;
 }
 
-export type AiRequestBody = AiChatBody | AiGenerateBody;
+export interface AiHintBody {
+  action: "hint";
+  problemId: string;
+  level: 1 | 2 | 3;
+}
+
+export interface AiPlanBody {
+  action: "plan";
+}
+
+export type AiRequestBody = AiChatBody | AiGenerateBody | AiHintBody | AiPlanBody;
+
+/** The server's estimate per topic, and the topic and difficulty to practise next. */
+export interface PracticePlan {
+  ratings: { topic: TopicId; rating: number; solved: number }[];
+  next: { topic: TopicId; rating: number } | null;
+}
 
 export type AiStreamEvent =
   | { type: "stage"; stage: number }
   | { type: "delta"; text: string }
   | { type: "problem"; problem: Problem }
+  | { type: "hint"; level: number; text: string }
+  | ({ type: "plan" } & PracticePlan)
   | { type: "error"; message: string };
 
 /** Body of a non-streamed API error response. `error` is a stable code. */
 export interface ApiErrorBody {
-  error: "not_configured" | "bad_request" | "too_large" | "unauthenticated" | "forbidden" | "rate_limited";
+  error: "unavailable" | "bad_request" | "too_large" | "unauthenticated" | "forbidden" | "rate_limited";
   message?: string;
 }

@@ -1,8 +1,9 @@
 "use client";
 
 import { getSupabase } from "@/lib/supabase/client";
-import type { Submission } from "@/lib/types";
+import type { Problem, Submission } from "@/lib/types";
 import type { ProfileData, ProfileService } from "../contracts";
+import { mapProblemRow, type ProblemRow } from "./problem-row";
 import { mapLoginRow, mapProfileRow, mapSubmissionRow, mapUserFallback, type LoginEventRow, type ProfileRow, type SubmissionRow } from "./map";
 
 /**
@@ -92,17 +93,15 @@ export const supabaseProfile: ProfileService = {
     }
   },
 
-  async saveLevel(level: number): Promise<void> {
+  async saveLevel(level: number): Promise<number | null> {
     const sb = getSupabase();
-    if (!sb) return;
-    const userId = await currentUserId();
-    if (!userId) return;
-
+    if (!sb || !(await currentUserId())) return null;
     try {
       // Once per account: later moves come from the server on a first Accepted.
-      await sb.rpc("set_placement_level", { p_level: Math.round(level) });
+      const { data } = await sb.rpc("set_placement_level", { p_level: Math.round(level) });
+      return typeof data === "number" ? data : null;
     } catch {
-      /* best effort */
+      return null; // best effort
     }
   },
 
@@ -159,6 +158,25 @@ export const supabaseProfile: ProfileService = {
     try {
       const { data } = await sb.from("problem_locks").select("problem_id");
       return (data ?? []).map((row: { problem_id: string }) => row.problem_id);
+    } catch {
+      return [];
+    }
+  },
+
+  async loadBrewed(): Promise<Problem[]> {
+    const sb = getSupabase();
+    if (!sb) return [];
+    try {
+      // The policy on problems shows a Barista problem to its owner only.
+      const { data } = await sb
+        .from("problems")
+        // No steps: the column is revoked for signed-in students (supabase/schema.sql).
+        // A brew's hints come from POST /api/ai like every other problem's.
+        .select("id, source, title, rating, tags, time_limit_sec, memory_limit_mb, statement, input_format, output_format, samples, note, origin, created_at")
+        .eq("source", "barista")
+        .order("created_at", { ascending: false })
+        .limit(50);
+      return ((data ?? []) as ProblemRow[]).map(mapProblemRow);
     } catch {
       return [];
     }

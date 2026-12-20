@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
-import CodeMirror from "@uiw/react-codemirror";
+import { useCallback, useMemo } from "react";
+import CodeMirror, { ExternalChange, type ViewUpdate } from "@uiw/react-codemirror";
 import { EditorView } from "@codemirror/view";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags as t } from "@lezer/highlight";
@@ -14,6 +14,7 @@ import { StreamLanguage } from "@codemirror/language";
 import type { Extension } from "@codemirror/state";
 import { go } from "@codemirror/legacy-modes/mode/go";
 import { c as cMode, csharp, kotlin } from "@codemirror/legacy-modes/mode/clike";
+import type { JournalOp } from "@/lib/solve-journal";
 import type { Language } from "@/lib/types";
 
 /** Night editor theme built from the brand palette. */
@@ -74,6 +75,7 @@ export default function CodeEditor({
   language,
   blockPaste = false,
   onBlockedAction,
+  onEdits,
   ariaLabel,
 }: {
   value: string;
@@ -81,8 +83,24 @@ export default function CodeEditor({
   language: Language;
   blockPaste?: boolean;
   onBlockedAction?: (type: "copy" | "paste" | "cut") => void;
+  /** Every change the student makes, in order. Text set by the page itself is left out. */
+  onEdits?: (ops: JournalOp[]) => void;
   ariaLabel: string;
 }) {
+  const onUpdate = useCallback(
+    (update: ViewUpdate) => {
+      if (!update.docChanged || !onEdits) return;
+      const ops: JournalOp[] = [];
+      for (const transaction of update.transactions) {
+        if (!transaction.docChanged || transaction.annotation(ExternalChange)) continue;
+        // Positions after the earlier parts of the same change, so that they apply one by one.
+        transaction.changes.iterChanges((fromA, toA, fromB, _toB, text) => ops.push([fromB, fromB + toA - fromA, text.toString()]));
+      }
+      if (ops.length) onEdits(ops);
+    },
+    [onEdits],
+  );
+
   const extensions = useMemo(() => {
     const lang = languageSupport(language);
     const ext = [lang, theme, syntaxHighlighting(highlight), EditorView.lineWrapping, EditorView.contentAttributes.of({ "aria-label": ariaLabel })];
@@ -118,6 +136,7 @@ export default function CodeEditor({
     <CodeMirror
       value={value}
       onChange={onChange}
+      onUpdate={onUpdate}
       extensions={extensions}
       theme="none"
       height="100%"

@@ -8,6 +8,7 @@ import type {
   TopicId,
   UserProfile,
 } from "@/lib/types";
+import type { PracticePlan } from "./protocol";
 
 /**
  * Service contracts. The UI only talks to these interfaces.
@@ -47,8 +48,11 @@ export interface AuthService {
   readonly requiresEmailCode: boolean;
   signIn(email: string, password: string): Promise<UserProfile>;
   signUp(input: SignUpInput): Promise<SignUpResult>;
-  /** Verifies the 6-digit code sent to the email after sign-up. */
-  verifySignUpCode(email: string, code: string): Promise<UserProfile>;
+  /**
+   * Verifies the 6-digit code sent to the email after sign-up. `password` is the one
+   * typed in the form: it replaces a stranger's when they registered the address first.
+   */
+  verifySignUpCode(email: string, code: string, password: string): Promise<UserProfile>;
   /** Sends a fresh code to the pending sign-up. */
   resendSignUpCode(email: string): Promise<void>;
   /**
@@ -58,8 +62,6 @@ export interface AuthService {
   sendSignInCode(email: string): Promise<{ demoCode?: string }>;
   /** Signs in with the code from sendSignInCode. */
   verifySignInCode(email: string, code: string): Promise<UserProfile>;
-  /** The social sign-ins switched on for this project (Google, GitHub). */
-  availableProviders(): Promise<OAuthProvider[]>;
   /** Leaves for the provider's consent page; the browser returns to /auth/callback. */
   signInWithProvider(provider: OAuthProvider, next?: string): Promise<void>;
   /** False when the username is taken or does not fit the rules. */
@@ -87,7 +89,8 @@ export interface ProfileService {
   /** Best effort: silently does nothing without a session. */
   saveSubmission(sub: Submission): Promise<void>;
   /** Stores the placement level on the account, so it follows the user. */
-  saveLevel(level: number): Promise<void>;
+  /** Returns the level the server accepted, which can be lower. Null when nothing was stored. */
+  saveLevel(level: number): Promise<number | null>;
   /** Renames the account (display name only, never the username). */
   updateName(name: string): Promise<boolean>;
   /** Stores the Codeforces handle and rating. False when nothing was written. */
@@ -96,6 +99,8 @@ export interface ProfileService {
   lockProblem(problemId: string, reason: string): Promise<void>;
   /** Problem ids closed for this account (empty without a backend). */
   loadLocks(): Promise<string[]>;
+  /** Barista problems of this account, newest first (empty without a backend). */
+  loadBrewed(): Promise<Problem[]>;
 }
 
 export interface ProblemQuery {
@@ -158,6 +163,8 @@ export interface CodeforcesService {
 export interface GenerateRequest {
   topic: TopicId;
   rating: number;
+  /** A skill of the student's path: the problem then comes from a real task of their field. */
+  skill?: string;
 }
 
 export interface AiService {
@@ -165,17 +172,12 @@ export interface AiService {
   generateProblem(req: GenerateRequest, onStage?: (stage: number) => void): Promise<Problem>;
   /** Streams an answer token by token. */
   chat(
-    context: {
-      problem?: Problem;
-      code?: string;
-      result?: JudgeResult;
-      locale: "en" | "ar";
-      /** "explain": one short answer to why the last run failed. */
-      mode?: "chat" | "explain";
-      /** Solved problems may get a full solution; unsolved ones only hints. */
-      solved?: boolean;
-    },
+    context: { problem?: Problem; code?: string; language?: Language; result?: JudgeResult; locale: "en" | "ar" },
     history: ChatMessage[],
     signal?: AbortSignal,
   ): AsyncGenerator<string>;
+  /** Opens the next graded hint (1 to 3). Hints are counted and lower the rating reward. */
+  hint(problem: Problem, level: 1 | 2 | 3): Promise<string>;
+  /** Topic ratings and what to practise next. Null when there is no backend. */
+  plan(): Promise<PracticePlan | null>;
 }

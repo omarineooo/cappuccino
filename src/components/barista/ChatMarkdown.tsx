@@ -113,8 +113,33 @@ function inline(source: string): ReactNode[] {
       .forEach((bit, m) => {
         if (bit.startsWith("**") && bit.endsWith("**") && bit.length > 4) out.push(<strong key={`${n}-${m}`}>{bit.slice(2, -2)}</strong>);
         else if (/^\*[^*].*\*$/.test(bit)) out.push(<em key={`${n}-${m}`}>{bit.slice(1, -1)}</em>);
-        else if (bit) out.push(<Fragment key={`${n}-${m}`}>{bit}</Fragment>);
+        else if (bit) out.push(<Fragment key={`${n}-${m}`}>{links(bit)}</Fragment>);
       });
   });
+  return out;
+}
+
+/** Bare https addresses (Barista's reading list) become links that open in a new tab. */
+function links(text: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let last = 0;
+  for (const match of text.matchAll(/https:\/\/[^\s<>"'`]+/g)) {
+    let url = match[0];
+    // Sentence punctuation after the address, and a closing bracket that is not part of it.
+    for (;;) {
+      if (/[.,،:;!?'"]$/.test(url)) url = url.slice(0, -1);
+      else if (url.endsWith(")") && (url.match(/\(/g)?.length ?? 0) < (url.match(/\)/g)?.length ?? 0)) url = url.slice(0, -1);
+      else break;
+    }
+    const at = match.index;
+    out.push(text.slice(last, at));
+    out.push(
+      <a key={at} href={url} target="_blank" rel="noreferrer nofollow" dir="ltr" className="break-all text-mocha underline decoration-mocha/40 underline-offset-2 hover:text-espresso">
+        {url.replace(/^https:\/\/(www\.)?/, "")}
+      </a>,
+    );
+    last = at + url.length;
+  }
+  out.push(text.slice(last));
   return out;
 }

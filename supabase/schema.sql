@@ -224,6 +224,9 @@ begin
 exception
   when unique_violation then
     raise exception 'username already taken' using errcode = '23505';
+  when check_violation then
+    -- The original error prints the table, the constraint and the whole row.
+    raise exception 'username is not valid' using errcode = '23514';
 end
 $$;
 
@@ -303,7 +306,7 @@ alter table public.problems enable row level security;
 -- The archive is public content: anyone may read it, only the server writes it.
 drop policy if exists "problems: read all" on public.problems;
 create policy "problems: read all" on public.problems
-  for select to anon, authenticated
+  for select to authenticated
   using (true);
 
 -- Grants for this table are in section 8.
@@ -349,7 +352,20 @@ alter table public.submissions add column if not exists verified boolean not nul
 revoke all on public.profiles, public.login_events, public.submissions,
               public.problems, public.problem_tests from anon, authenticated;
 
-grant select on public.problems to anon, authenticated;
+-- The archive is behind sign-in, so a visitor without an account reads no table at all.
+-- owner, owned_at and updated_at stay on the server.
+--
+-- steps is NOT in this list: it holds the hint, the idea and the approach for every
+-- problem, and a student who can read it can read the whole solution before trying.
+-- The hints reach the page only through POST /api/ai (action "hint"), which counts
+-- the level with open_hint() first and then returns that one step. See section 20.
+grant select (id, source, title, rating, tags, time_limit_sec, memory_limit_mb, statement, input_format,
+              output_format, samples, note, origin, created_at)
+  on public.problems to authenticated;
+
+-- A database that already ran an older copy of this file was granted steps above:
+-- the grant above does not take a column back, so revoke it explicitly. Safe to re-run.
+revoke select (steps) on public.problems from anon, authenticated;
 grant select on public.profiles, public.login_events, public.submissions to authenticated;
 
 -- email is written by the sign-up trigger only.
@@ -381,6 +397,9 @@ declare
   v_bytes bigint;
   v_recent bigint;
 begin
+  -- Triggers run before the "own rows" policy. Somebody else's row is refused there:
+  -- do not count (or lock) that account first, the error would tell how active it is.
+  if auth.uid() is not null and new.user_id is distinct from auth.uid() then return new; end if;
   -- One insert at a time per user, so parallel requests cannot slip past the count.
   perform pg_advisory_xact_lock(hashtextextended('submissions:' || new.user_id::text, 0));
   select count(*), coalesce(sum(octet_length(code)), 0),
@@ -402,6 +421,9 @@ create trigger submissions_limit before insert on public.submissions
 create or replace function public.limit_login_events()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
+  -- Triggers run before the "own rows" policy. Somebody else's row is refused there:
+  -- do not count (or lock) that account first, the error would tell how active it is.
+  if auth.uid() is not null and new.user_id is distinct from auth.uid() then return new; end if;
   perform pg_advisory_xact_lock(hashtextextended('login_events:' || new.user_id::text, 0));
   if (select count(*) from public.login_events
       where user_id = new.user_id and occurred_at > now() - interval '1 hour') >= 30 then
@@ -510,24 +532,88 @@ returns integer language sql immutable set search_path = '' as $$
   end / (case when p_barista then 2 else 1 end)
 $$;
 
--- The placement test sets the first level, once. Retaking it needs the server.
+-- What the judge accepted during the placement test. Written by /api/judge only.
+create table if not exists public.placement_solves (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  problem_id text not null,
+  rating integer not null,
+  primary key (user_id, problem_id)
+);
+alter table public.placement_solves enable row level security;
+revoke all on public.placement_solves from anon, authenticated;
+grant all on public.placement_solves to service_role;
+
+-- The placement test sets the first level, once. The test itself runs in the
+-- browser, so its answer is only a request: the level cannot pass what the judge
+-- accepted. Both problems of the last round solved = the harder one + 100.
 create or replace function public.set_placement_level(p_level integer)
 returns integer language plpgsql security definer set search_path = '' as $$
 declare
-  v_level integer := greatest(800, least(2400, p_level));
+  v_best integer;
+  v_count integer;
+  v_level integer;
 begin
+  -- This function skips the policies, so it asks itself. Nested, because the policies
+  -- (and session_is_open) may not be installed: see "A session that was signed out".
+  if exists (select 1 from pg_catalog.pg_policies where schemaname = 'public' and tablename = 'profiles' and policyname = 'open session only') then
+    if not public.session_is_open() then
+      raise exception 'session is closed' using errcode = '42501';
+    end if;
+  end if;
+  select max(rating), count(*) into v_best, v_count from public.placement_solves where user_id = auth.uid();
+  v_level := least(p_level, 2400, coalesce(v_best, 800) + case when v_count >= 2 then 100 else 0 end);
+  v_level := greatest(800, v_level);
   update public.profiles
      set level = v_level, placed_at = now()
    where id = auth.uid() and placed_at is null;
   if not found then
     raise exception 'level already set' using errcode = '42501';
   end if;
+  delete from public.placement_solves where user_id = auth.uid();
   return v_level;
 end
 $$;
 
 revoke all on function public.set_placement_level(integer) from public, anon;
 grant execute on function public.set_placement_level(integer) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- A new account gets the details its owner typed
+-- ---------------------------------------------------------------------------
+-- Anybody can register an address they do not own, and their name, username and
+-- Codeforces handle land in the profile before the address is confirmed. The site calls
+-- this when the owner confirms it. Only in the first ten minutes after that, only for the
+-- caller's own profile, and only before the placement test: usernames never change later.
+create or replace function public.claim_profile(p_username text, p_name text)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_username text := lower(trim(coalesce(p_username, '')));
+  v_spare text := 'user_' || substr(replace(auth.uid()::text, '-', ''), 1, 8);
+begin
+  -- Nested: session_is_open() may not be installed.
+  if exists (select 1 from pg_catalog.pg_policies where schemaname = 'public' and tablename = 'profiles' and policyname = 'open session only') then
+    if not public.session_is_open() then
+      raise exception 'session is closed' using errcode = '42501';
+    end if;
+  end if;
+  if not exists (select 1 from auth.users u where u.id = auth.uid() and u.email_confirmed_at > now() - interval '10 minutes') then
+    raise exception 'not a new account' using errcode = '42501';
+  end if;
+  if v_username !~ '^[a-z][a-z0-9_]{2,19}$' then
+    v_username := v_spare;
+  end if;
+  begin
+    update public.profiles set username = v_username, name = left(trim(coalesce(p_name, '')), 80), cf_handle = null, cf_rating = null
+     where id = auth.uid() and placed_at is null;
+  exception when unique_violation then
+    -- Somebody took the name since the form was sent: never keep the stranger's.
+    update public.profiles set username = v_spare, name = left(trim(coalesce(p_name, '')), 80), cf_handle = null, cf_rating = null
+     where id = auth.uid() and placed_at is null;
+  end;
+end
+$$;
+revoke all on function public.claim_profile(text, text) from public, anon;
+grant execute on function public.claim_profile(text, text) to authenticated;
 
 -- Called by /api/judge (service role) after a verified Accepted. Returns the
 -- level before and after; gained = 0 when the problem was already solved.
@@ -559,3 +645,342 @@ revoke all on function public.award_solve(uuid, text, integer, boolean) from pub
 grant execute on function public.award_solve(uuid, text, integer, boolean) to service_role;
 revoke all on function public.level_gain(integer, integer, boolean) from public, anon;
 grant execute on function public.level_gain(integer, integer, boolean) to authenticated, service_role;
+
+-- What the server saw being typed for a problem, and the question it asked after
+-- Accepted. Points need both. No browser reads or writes this table: the code in it
+-- is the proof, and the question holds its own answers.
+create table if not exists public.solve_sessions (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  problem_id text not null check (char_length(problem_id) <= 64),
+  sid uuid not null,
+  seq integer not null default 0,
+  journal jsonb not null,
+  asked integer not null default 0,
+  question jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, problem_id)
+);
+alter table public.solve_sessions enable row level security;
+revoke all on public.solve_sessions from anon, authenticated;
+grant all on public.solve_sessions to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 10. Barista AI: private problems, hints, topic ratings and the token budget.
+--    Every table here is written by the server only.
+-- ---------------------------------------------------------------------------
+
+-- A Barista problem belongs to one student. Until somebody gets it, it is stock
+-- that nobody can see (owner is null).
+alter table public.problems add column if not exists owner uuid references auth.users (id) on delete set null;
+alter table public.problems add column if not exists owned_at timestamptz;
+-- The skill of a learning path this problem trains (section 10b). Not readable from a browser.
+alter table public.problems add column if not exists skill text;
+create index if not exists problems_owner_idx on public.problems (owner) where source = 'barista';
+
+drop policy if exists "problems: read all" on public.problems;
+create policy "problems: read all" on public.problems
+  for select to authenticated
+  using (source <> 'barista' or owner = (select auth.uid()));
+
+-- Hints and reference solutions. Never readable from a browser.
+create table if not exists public.problem_solutions (
+  problem_id text primary key references public.problems (id) on delete cascade,
+  steps jsonb,
+  solutions jsonb,
+  created_at timestamptz not null default now()
+);
+
+-- What a student did on a problem: hints opened, wrong full runs, and whether it
+-- already moved the rating (each problem may move it once down and once up).
+create table if not exists public.problem_progress (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  problem_id text not null references public.problems (id) on delete cascade,
+  hint_level integer not null default 0 check (hint_level between 0 and 3),
+  wrong integer not null default 0,
+  rated_fail boolean not null default false,
+  rated_solve boolean not null default false,
+  primary key (user_id, problem_id)
+);
+
+create table if not exists public.topic_ratings (
+  user_id uuid not null references auth.users (id) on delete cascade,
+  topic text not null,
+  rating integer not null,
+  solved integer not null default 0,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, topic)
+);
+
+-- key: 'site', 'user:<id>' or 'ip:<hash>'
+create table if not exists public.ai_usage (
+  day date not null,
+  key text not null,
+  tokens bigint not null default 0,
+  primary key (day, key)
+);
+
+alter table public.problem_solutions enable row level security;
+alter table public.problem_progress enable row level security;
+alter table public.topic_ratings enable row level security;
+alter table public.ai_usage enable row level security;
+revoke all on public.problem_solutions, public.problem_progress, public.topic_ratings, public.ai_usage from anon, authenticated;
+grant all on public.problem_solutions, public.problem_progress, public.topic_ratings, public.ai_usage to service_role;
+grant select on public.topic_ratings to authenticated;
+drop policy if exists "topic_ratings: read own" on public.topic_ratings;
+create policy "topic_ratings: read own" on public.topic_ratings
+  for select to authenticated using (user_id = (select auth.uid()));
+
+-- Takes tokens from every budget at once, or from none. Tokens are taken before
+-- the model is called, so parallel requests cannot spend the same remainder.
+-- Returns the key that is used up, or null when the call may go ahead.
+create or replace function public.ai_reserve(p_day date, p_keys text[], p_limits bigint[], p_tokens bigint)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  i integer;
+begin
+  if p_tokens <= 0 then raise exception 'tokens must be positive'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('ai_usage', 0));
+  for i in 1 .. array_length(p_keys, 1) loop
+    if coalesce((select tokens from public.ai_usage where day = p_day and key = p_keys[i]), 0) + p_tokens > p_limits[i] then
+      return p_keys[i];
+    end if;
+  end loop;
+  insert into public.ai_usage (day, key, tokens) select p_day, k, p_tokens from unnest(p_keys) as k
+    on conflict (day, key) do update set tokens = public.ai_usage.tokens + excluded.tokens;
+  return null;
+end
+$$;
+
+-- Corrects a reservation once the real cost is known. p_delta may be negative.
+create or replace function public.ai_settle(p_day date, p_keys text[], p_delta bigint)
+returns void language sql security definer set search_path = '' as $$
+  update public.ai_usage set tokens = greatest(0, tokens + p_delta) where day = p_day and key = any (p_keys);
+$$;
+
+-- Hands one stock problem to a student. At most five a day each, so nobody can
+-- empty the stock; after that problems are written live and cost tokens.
+create or replace function public.claim_problem(p_user uuid, p_topic text, p_rating integer)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_id text;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('claim:' || p_user::text, 0));
+  if (select count(*) from public.problems where owner = p_user and owned_at > now() - interval '1 day') >= 5 then
+    return null;
+  end if;
+  update public.problems set owner = p_user, owned_at = now()
+   where id = (
+     select id from public.problems
+      where source = 'barista' and owner is null and owned_at is null and skill is null
+        and p_topic = any (tags) and abs(rating - p_rating) <= 200
+      order by abs(rating - p_rating), id limit 1 for update skip locked)
+  returning id into v_id;
+  return v_id;
+end
+$$;
+
+-- Opens hint p_level. Only the next one may be opened. Returns the level now open.
+create or replace function public.open_hint(p_user uuid, p_problem text, p_level integer)
+returns integer language plpgsql security definer set search_path = '' as $$
+declare
+  v_level integer;
+begin
+  insert into public.problem_progress (user_id, problem_id) values (p_user, p_problem) on conflict do nothing;
+  select hint_level into v_level from public.problem_progress
+   where user_id = p_user and problem_id = p_problem for update;
+  if p_level = v_level + 1 and p_level <= 3 then
+    update public.problem_progress set hint_level = p_level where user_id = p_user and problem_id = p_problem;
+    v_level := p_level;
+  end if;
+  return v_level;
+end
+$$;
+
+-- Moves the topic ratings after a run on hidden tests (Elo, K = 40). Hints and
+-- wrong runs lower the reward. Solving the same problem again changes nothing.
+create or replace function public.apply_result(p_user uuid, p_problem text, p_accepted boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  v_problem record;
+  v_done record;
+  v_topic text;
+  v_now numeric;
+  v_expected numeric;
+  v_delta numeric;
+begin
+  select rating, tags into v_problem from public.problems where id = p_problem;
+  if not found or v_problem.rating is null or v_problem.rating = 0 then return; end if;
+
+  insert into public.problem_progress (user_id, problem_id) values (p_user, p_problem) on conflict do nothing;
+  select * into v_done from public.problem_progress where user_id = p_user and problem_id = p_problem for update;
+  if v_done.rated_solve then return; end if;
+  if not p_accepted then
+    update public.problem_progress set wrong = wrong + 1, rated_fail = true where user_id = p_user and problem_id = p_problem;
+    if v_done.rated_fail then return; end if;
+  else
+    update public.problem_progress set rated_solve = true where user_id = p_user and problem_id = p_problem;
+  end if;
+
+  foreach v_topic in array v_problem.tags loop
+    select rating into v_now from public.topic_ratings where user_id = p_user and topic = v_topic for update;
+    if not found then
+      -- level is written by the browser, so it is only a starting point with a low ceiling.
+      select least(1600, greatest(800, coalesce(level, 1000))) into v_now from public.profiles where id = p_user;
+      v_now := coalesce(v_now, 1000);
+    end if;
+    v_expected := 1 / (1 + power(10::numeric, (v_problem.rating - v_now) / 400.0));
+    if p_accepted then
+      v_delta := greatest(0, 40 * (1 - 0.1 * least(v_done.wrong, 3)
+                 - (array[0, 0.1, 0.2, 0.35])[v_done.hint_level + 1] - v_expected));
+    else
+      v_delta := -12 * v_expected;
+    end if;
+    insert into public.topic_ratings (user_id, topic, rating, solved)
+    values (p_user, v_topic, least(3500, greatest(800, round(v_now + v_delta))), p_accepted::int)
+    on conflict (user_id, topic) do update
+      set rating = excluded.rating, solved = public.topic_ratings.solved + excluded.solved, updated_at = now();
+  end loop;
+end
+$$;
+
+revoke all on function public.ai_reserve(date, text[], bigint[], bigint) from public, anon, authenticated;
+revoke all on function public.ai_settle(date, text[], bigint) from public, anon, authenticated;
+revoke all on function public.claim_problem(uuid, text, integer) from public, anon, authenticated;
+revoke all on function public.open_hint(uuid, text, integer) from public, anon, authenticated;
+revoke all on function public.apply_result(uuid, text, boolean) from public, anon, authenticated;
+grant execute on function public.ai_reserve(date, text[], bigint[], bigint) to service_role;
+grant execute on function public.ai_settle(date, text[], bigint) to service_role;
+grant execute on function public.claim_problem(uuid, text, integer) to service_role;
+grant execute on function public.open_hint(uuid, text, integer) to service_role;
+grant execute on function public.apply_result(uuid, text, boolean) to service_role;
+
+-- The guard in the browser may lock, but not fill the disk.
+create or replace function public.limit_problem_locks()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  -- Triggers run before the "own rows" policy. Somebody else's row is refused there:
+  -- do not count (or lock) that account first, the error would tell how active it is.
+  if auth.uid() is not null and new.user_id is distinct from auth.uid() then return new; end if;
+  perform pg_advisory_xact_lock(hashtextextended('problem_locks:' || new.user_id::text, 0));
+  if (select count(*) from public.problem_locks where user_id = new.user_id) >= 3000 then
+    raise exception 'too many locks' using errcode = '54000';
+  end if;
+  return new;
+end
+$$;
+drop trigger if exists problem_locks_limit on public.problem_locks;
+create trigger problem_locks_limit before insert on public.problem_locks
+  for each row execute function public.limit_problem_locks();
+revoke all on function public.limit_problem_locks() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 10b. Learning paths: the field a student picked and the skills inside it
+--    Written and read by the server only. How well a skill goes is not stored: it is
+--    worked out from problems (skill) and problem_progress, which a browser cannot write.
+-- ---------------------------------------------------------------------------
+create table if not exists public.learning_paths (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  field text check (char_length(field) <= 40),
+  -- A focus of our catalogue, or null when the student wrote their own: then skills holds it.
+  focus text check (char_length(focus) <= 40),
+  title jsonb,
+  about text check (char_length(about) <= 60),
+  skills jsonb check (pg_column_size(skills) <= 20000),
+  custom_used integer not null default 0,
+  updated_at timestamptz not null default now()
+);
+alter table public.learning_paths enable row level security;
+revoke all on public.learning_paths from anon, authenticated;
+grant all on public.learning_paths to service_role;
+
+-- Takes one of the few self-written paths an account has for life. False when none is left.
+create or replace function public.take_custom_path(p_user uuid, p_limit integer)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.learning_paths (user_id, custom_used) values (p_user, 1)
+    on conflict (user_id) do update set custom_used = public.learning_paths.custom_used + 1
+    where public.learning_paths.custom_used < p_limit;
+  return found;
+end
+$$;
+-- Gives it back when the failure was ours.
+create or replace function public.return_custom_path(p_user uuid)
+returns void language sql security definer set search_path = '' as $$
+  update public.learning_paths set custom_used = greatest(0, custom_used - 1) where user_id = p_user;
+$$;
+
+-- claim_problem() for one skill, with the same daily share of the stock.
+create or replace function public.claim_skill_problem(p_user uuid, p_skill text, p_rating integer)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_id text;
+begin
+  perform pg_advisory_xact_lock(hashtextextended('claim:' || p_user::text, 0));
+  if (select count(*) from public.problems where owner = p_user and owned_at > now() - interval '1 day') >= 5 then
+    return null;
+  end if;
+  update public.problems set owner = p_user, owned_at = now()
+   where id = (
+     select id from public.problems
+      where source = 'barista' and owner is null and owned_at is null
+        and skill = p_skill and abs(rating - p_rating) <= 300
+      order by abs(rating - p_rating), id limit 1 for update skip locked)
+  returning id into v_id;
+  return v_id;
+end
+$$;
+revoke all on function public.take_custom_path(uuid, integer) from public, anon, authenticated;
+revoke all on function public.return_custom_path(uuid) from public, anon, authenticated;
+revoke all on function public.claim_skill_problem(uuid, text, integer) from public, anon, authenticated;
+grant execute on function public.take_custom_path(uuid, integer) to service_role;
+grant execute on function public.return_custom_path(uuid) to service_role;
+grant execute on function public.claim_skill_problem(uuid, text, integer) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 11. Do not publish a description of the API
+--    By default the address /rest/v1/ lists every table, column and function the
+--    caller may use. The app never reads it.
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  alter role authenticator set pgrst.openapi_mode = 'disabled';
+exception
+  when insufficient_privilege or undefined_object then
+    raise notice 'The API description could not be switched off: %', sqlerrm;
+end
+$$;
+notify pgrst, 'reload config';
+
+-- A session that was signed out stops working here at once
+-- ---------------------------------------------------------------------------
+-- An access token stays valid for up to an hour after sign-out or a password change,
+-- and the database does not ask whether its session still exists. These policies do.
+-- "restrictive" = required on top of the "own rows" policies above.
+create or replace function public.session_is_open()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from auth.sessions s
+    where s.id = nullif(auth.jwt() ->> 'session_id', '')::uuid and s.user_id = auth.uid()
+  )
+$$;
+revoke all on function public.session_is_open() from public, anon;
+grant execute on function public.session_is_open() to authenticated;
+
+do $$
+declare
+  t text;
+begin
+  -- If this role cannot see the sessions, students would see no rows at all: leave the
+  -- site as it was and say so.
+  if not has_table_privilege('auth.sessions', 'select') or row_security_active('auth.sessions') then
+    raise warning 'auth.sessions is not readable: "open session only" policies were NOT created';
+    return;
+  end if;
+  foreach t in array array['profiles', 'login_events', 'submissions', 'problems', 'solved_problems', 'problem_locks', 'topic_ratings'] loop
+    execute format('drop policy if exists "open session only" on public.%I', t);
+    -- (select ...) makes Postgres check once per query, not once per row.
+    execute format('create policy "open session only" on public.%I as restrictive for all to authenticated
+                    using ((select public.session_is_open())) with check ((select public.session_is_open()))', t);
+  end loop;
+end
+$$;

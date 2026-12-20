@@ -60,7 +60,7 @@ export function VerdictPanel({
                 </span>
               </p>
             ) : (
-              <p>{backendConfig.judge0 ? d.solve.readyJudge : d.solve.demoJudge}</p>
+              <p>{backendConfig.judge ? d.solve.readyJudge : d.solve.demoJudge}</p>
             )}
           </motion.div>
         )}

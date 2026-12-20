@@ -13,7 +13,7 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
 import { cn, rankFor, uid } from "@/lib/utils";
 import { Logo } from "@/components/brand/Logo";
-import { Button } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { TodaysCup } from "@/components/widgets/TodaysCup";
 import { SolveWorkspace } from "@/components/solve/SolveWorkspace";
@@ -89,9 +89,12 @@ export function PlacementView() {
     failRoundRef.current = failRound;
   });
 
+  // The account's level is the server's decision; this page only shows it.
+  const savedLevel = user?.level ?? state.level;
+
   // A guest who finishes keeps the level in their local profile
   useEffect(() => {
-    if (phase === "result" && state.level != null && user && user.level !== state.level) setLevel(state.level);
+    if (phase === "result" && state.level != null && user && user.level == null) setLevel(state.level);
   }, [phase, state.level, user, setLevel]);
 
   return (
@@ -229,7 +232,7 @@ export function PlacementView() {
           </motion.main>
         )}
 
-        {phase === "result" && state.level != null && (
+        {phase === "result" && savedLevel != null && (
           <motion.main
             key="result"
             id="main"
@@ -249,8 +252,8 @@ export function PlacementView() {
             )}
             <TodaysCup filled className="h-36 w-auto" />
             <p className="mt-6 font-semibold text-mocha">{d.placement.resultTitle}</p>
-            <LevelReveal level={state.level} />
-            <p className="mt-2 text-xl font-semibold">{d.ranks[rankFor(state.level).key]}</p>
+            <LevelReveal level={savedLevel} />
+            <p className="mt-2 text-xl font-semibold">{d.ranks[rankFor(savedLevel).key]}</p>
             <p className="mt-3 text-muted">{d.placement.resultDesc}</p>
             <div className="mt-6 flex flex-wrap justify-center gap-2" dir="ltr">
               {state.rounds.map((r) => (
@@ -261,9 +264,15 @@ export function PlacementView() {
               ))}
             </div>
             {flagged && <p className="mt-4 rounded-full bg-bad/10 px-4 py-2 text-sm font-semibold text-bad">{d.placement.flagged}</p>}
-            <Button size="lg" className="mt-8" onClick={() => router.push("/dashboard")}>
-              {d.placement.toDashboard}
-            </Button>
+            <div className="mt-8 flex flex-col items-center gap-3">
+              <Button size="lg" onClick={() => router.push("/dashboard")}>
+                {d.placement.toDashboard}
+              </Button>
+              <ButtonLink href="/path" variant="ghost" size="sm">
+                {d.path.chooseField}
+              </ButtonLink>
+              <p className="max-w-[40ch] text-sm text-muted">{d.path.optional}</p>
+            </div>
           </motion.main>
         )}
       </AnimatePresence>

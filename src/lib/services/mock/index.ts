@@ -56,11 +56,6 @@ export const mockAuth: AuthService = {
     return { id: uid("user"), name: key.split("@")[0], email: key, level: null, joinedAt: new Date().toISOString() };
   },
 
-  async availableProviders() {
-    // The demo has no provider to send anyone to.
-    return [];
-  },
-
   async signInWithProvider() {
     throw new AuthError("not_configured", "Demo mode has no OAuth providers");
   },
@@ -96,8 +91,13 @@ export const mockProfile: ProfileService = {
     return null;
   },
   async saveSubmission() {},
-  async saveLevel() {},
+  async saveLevel() {
+    return null;
+  },
   async lockProblem() {},
+  async loadBrewed() {
+    return [];
+  },
   async loadLocks() {
     return [];
   },

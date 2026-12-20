@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { motion } from "motion/react";
-import { BookOpen, Flame, History, LayoutDashboard, LogOut, Sparkles } from "lucide-react";
+import { m } from "motion/react";
+import { BookOpen, Compass, Flame, History, LayoutDashboard, LogOut, Sparkles } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { ButtonLink } from "@/components/ui/Button";
@@ -21,6 +21,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const nav = [
     { href: "/dashboard", label: d.nav.dashboard, Icon: LayoutDashboard },
     { href: "/problems", label: d.nav.problems, Icon: BookOpen },
+    { href: "/path", label: d.nav.path, Icon: Compass },
     { href: "/barista", label: d.nav.barista, Icon: Sparkles },
     { href: "/history", label: d.nav.history, Icon: History },
   ];
@@ -49,7 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               >
                 {isActive(href) && (
-                  <motion.span
+                  <m.span
                     layoutId="nav-pill"
                     className="absolute inset-0 -z-0 rounded-full bg-espresso"
                     transition={{ type: "spring", stiffness: 380, damping: 32 }}
@@ -121,18 +122,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         className="fixed inset-x-0 bottom-0 z-40 border-t border-espresso/8 bg-crema/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden"
         aria-label={d.nav.appNav}
       >
-        <ul className="grid grid-cols-4">
+        <ul className="grid grid-cols-5">
           {nav.map(({ href, label, Icon }) => (
-            <li key={href}>
+            <li key={href} className="min-w-0">
               <Link
                 href={href}
                 aria-current={isActive(href) ? "page" : undefined}
                 className={cn(
-                  "flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium transition-colors",
+                  "flex flex-col items-center gap-1 px-0.5 py-2.5 text-center text-[10px] font-medium leading-tight transition-colors min-[360px]:text-[11px]",
                   isActive(href) ? "text-espresso" : "text-muted",
                 )}
               >
-                <span className={cn("rounded-full px-4 py-1 transition-colors", isActive(href) && "bg-caramel/45")}>
+                <span className={cn("rounded-full px-3.5 py-1 transition-colors", isActive(href) && "bg-caramel/45")}>
                   <Icon className="size-5" aria-hidden />
                 </span>
                 {label}

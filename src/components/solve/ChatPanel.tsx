@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { SendHorizontal, X } from "lucide-react";
-import type { ChatMessage, JudgeResult, Problem } from "@/lib/types";
+import type { ChatMessage, JudgeResult, Language, Problem } from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { services } from "@/lib/services";
 import { LogoMark } from "@/components/brand/Logo";
@@ -21,22 +21,21 @@ export function ChatPanel({
   onClose,
   problem,
   code,
+  language,
   result,
   seed,
   prefill,
-  solved = false,
 }: {
   open: boolean;
   onClose: () => void;
   problem?: Problem;
   code?: string;
+  language?: Language;
   result?: JudgeResult;
   /** A question to send as soon as the panel opens (e.g. "Why is it wrong?") */
   seed?: { id: number; text: string } | null;
   /** A conversation to continue, e.g. Barista's explanation of a failed run. */
   prefill?: { id: number; messages: ChatMessage[] } | null;
-  /** Solved problems may get a full solution; unsolved ones get hints only. */
-  solved?: boolean;
 }) {
   const { d, locale } = useI18n();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -80,7 +79,7 @@ export function ChatPanel({
       const controller = new AbortController();
       abortRef.current = controller;
       try {
-        for await (const chunk of services.ai.chat({ problem, code, result, locale, solved }, history, controller.signal)) {
+        for await (const chunk of services.ai.chat({ problem, code, language, result, locale }, history, controller.signal)) {
           setMessages((ms) => ms.map((m) => (m.id === reply.id ? { ...m, content: m.content + chunk } : m)));
         }
       } catch (error) {
@@ -103,7 +102,7 @@ export function ChatPanel({
         setStreaming(false);
       }
     },
-    [messages, streaming, problem, code, result, locale, solved, d.chat.failed, d.chat.cut],
+    [messages, streaming, problem, code, language, result, locale, d.chat.failed, d.chat.cut],
   );
 
   const lastPrefill = useRef<number | null>(null);

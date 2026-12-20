@@ -3,10 +3,12 @@
 import type { User } from "@supabase/supabase-js";
 import { getSupabase } from "@/lib/supabase/client";
 import { deviceLabel } from "@/lib/supabase/device";
+import { captchaToken } from "@/lib/turnstile";
 import { USERNAME_RE } from "@/lib/username";
 import type { UserProfile } from "@/lib/types";
 import type { AuthService, OAuthProvider, SignUpInput, SignUpResult } from "../contracts";
 import { AuthError } from "../errors";
+import { detailsToClaim, packSignupForm, passwordIsOurs, SIGNUP_COOKIE, SIGNUP_FORM_COOKIE, type SignupForm } from "@/lib/signup-key";
 import { mapProfileRow, mapUserFallback, type ProfileRow } from "./map";
 
 /**
@@ -23,15 +25,50 @@ function requireClient() {
   return sb;
 }
 
-type SupaError = { message?: string; code?: string; status?: number } | null;
+/**
+ * Which sign-in providers this Supabase project has switched on.
+ *
+ * The project's own settings endpoint answers this, and the anon key is the only
+ * key a browser may hold. A provider that is off must never be offered: pressing
+ * its button would leave the page for a raw JSON error from Supabase.
+ *
+ * Returns null when the answer could not be read (no keys, offline, an older
+ * server): callers keep every button as it is, exactly as before this existed.
+ */
+export async function enabledProviders(): Promise<Set<OAuthProvider> | null> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (!url || !key) return null;
 
-let providersOnce: Promise<OAuthProvider[]> | null = null;
+  try {
+    const response = await fetch(`${url}/auth/v1/settings`, {
+      headers: { apikey: key, authorization: `Bearer ${key}` },
+      // One answer per page load is enough, and a stale list is harmless: the
+      // provider still refuses a sign-in it has switched off.
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { external?: Record<string, unknown> } | null;
+    const external = data?.external;
+    if (!external) return null;
+
+    const on = new Set<OAuthProvider>();
+    if (external.google === true) on.add("google");
+    if (external.github === true) on.add("github");
+    return on;
+  } catch {
+    return null;
+  }
+}
+
+type SupaError = { message?: string; code?: string; status?: number } | null;
 
 function mapAuthError(error: SupaError): AuthError {
   const message = error?.message ?? "";
   const code = error?.code ?? "";
 
   if (/database error saving new user/i.test(message)) return new AuthError("username_taken", message);
+  if (code === "captcha_failed" || /captcha/i.test(message)) return new AuthError("captcha", message);
   if (code === "invalid_credentials" || /invalid login credentials/i.test(message)) return new AuthError("invalid_credentials", message);
   if (code === "email_not_confirmed" || /email not confirmed/i.test(message)) return new AuthError("email_not_confirmed", message);
   if (code === "user_already_exists" || /already registered|already exists/i.test(message)) return new AuthError("email_exists", message);
@@ -121,6 +158,35 @@ async function recordLogin(method: "password" | "code" | "oauth"): Promise<void>
   }
 }
 
+function setCookie(name: string, value: string, maxAge: number): void {
+  document.cookie = `${name}=${value}; path=/; max-age=${maxAge}; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
+}
+
+const readCookie = (name: string) => new RegExp(`(?:^|; )${name}=([^;]+)`).exec(document.cookie)?.[1];
+
+/** Remembers this sign-up, also for /auth/callback when the email carries a link. */
+function rememberSignup(form: SignupForm): string {
+  const key = crypto.randomUUID();
+  setCookie(SIGNUP_COOKIE, key, 86_400);
+  // Shorter: it names the student, and computers are shared.
+  setCookie(SIGNUP_FORM_COOKIE, packSignupForm(form), 7_200);
+  return key;
+}
+
+const signupKey = () => readCookie(SIGNUP_COOKIE);
+
+/**
+ * Puts the student's own name and username on an account that somebody else registered
+ * first. Never throws: the student is in, and the name can be changed in the profile.
+ */
+async function claimDetails(user: User): Promise<void> {
+  const typed = detailsToClaim(user, signupKey(), readCookie(SIGNUP_FORM_COOKIE));
+  setCookie(SIGNUP_FORM_COOKIE, "", 0);
+  if (!typed) return;
+  const { error } = await requireClient().rpc("claim_profile", { p_username: typed.username, p_name: typed.name });
+  if (error) console.warn("[auth] sign-up details not saved", error.code);
+}
+
 /**
  * Where an emailed link lands. Supabase's default emails carry a link rather
  * than the 6-digit code (the code needs a custom template, which needs custom
@@ -128,6 +194,14 @@ async function recordLogin(method: "password" | "code" | "oauth"): Promise<void>
  */
 function emailRedirect(): string | undefined {
   return typeof window === "undefined" ? undefined : `${window.location.origin}/auth/callback?next=/dashboard`;
+}
+
+/** Deletes the session cookies (sb-<project>-auth-token, .0, .1 …) without asking the server. */
+function forgetSession(): void {
+  for (const cookie of document.cookie.split("; ")) {
+    const name = cookie.split("=", 1)[0];
+    if (/^sb-.+-auth-token/.test(name)) document.cookie = `${name}=; path=/; max-age=0`;
+  }
 }
 
 function toProfile(user: User, row: ProfileRow | null): UserProfile {
@@ -162,8 +236,10 @@ export const supabaseAuth: AuthService = {
       email,
       password: input.password,
       options: {
+        captchaToken: await captchaToken(),
         emailRedirectTo: emailRedirect(),
         data: {
+          signup_key: rememberSignup({ email, username, name: input.name.trim() }),
           username,
           name: input.name.trim(),
           cf_handle: input.cfHandle?.trim() || null,
@@ -189,7 +265,7 @@ export const supabaseAuth: AuthService = {
     return { status: "verify", email };
   },
 
-  async verifySignUpCode(email, code) {
+  async verifySignUpCode(email, code, password) {
     const sb = requireClient();
     const token = code.replace(/\D/g, "");
 
@@ -201,6 +277,18 @@ export const supabaseAuth: AuthService = {
     if (error) throw mapAuthError(error);
     if (!data.user) throw new AuthError("invalid_code");
 
+    if (!passwordIsOurs(data.user.user_metadata, signupKey())) {
+      // Somebody registered this address first: their password must not stay.
+      const { error: kept } = await sb.auth.updateUser({ password });
+      if (kept && kept.code !== "same_password") {
+        await sb.auth.signOut();
+        throw mapAuthError(kept);
+      }
+      // A new password closes the stranger's sessions by itself; an unchanged one does not.
+      if (kept) await sb.auth.signOut({ scope: "others" });
+    }
+    await claimDetails(data.user);
+
     const row = await ensureProfile(data.user);
     await recordLogin("code");
     return toProfile(data.user, row);
@@ -211,7 +299,7 @@ export const supabaseAuth: AuthService = {
     const { error } = await sb.auth.resend({
       type: "signup",
       email: email.trim().toLowerCase(),
-      options: { emailRedirectTo: emailRedirect() },
+      options: { emailRedirectTo: emailRedirect(), captchaToken: await captchaToken() },
     });
     if (error) throw mapAuthError(error);
   },
@@ -222,7 +310,7 @@ export const supabaseAuth: AuthService = {
     // second sign-up path that skips the username.
     const { error } = await sb.auth.signInWithOtp({
       email: email.trim().toLowerCase(),
-      options: { shouldCreateUser: false, emailRedirectTo: emailRedirect() },
+      options: { shouldCreateUser: false, emailRedirectTo: emailRedirect(), captchaToken: await captchaToken() },
     });
     if (error) {
       // Supabase answers an unknown address with "Signups not allowed for otp".
@@ -241,29 +329,10 @@ export const supabaseAuth: AuthService = {
     });
     if (error) throw mapAuthError(error);
     if (!data.user) throw new AuthError("invalid_code");
+    await claimDetails(data.user);
     const row = await ensureProfile(data.user);
     await recordLogin("code");
     return toProfile(data.user, row);
-  },
-
-  async availableProviders() {
-    // Public settings of the project: which providers the dashboard switched on.
-    // Asked once per page load; a failure shows no social buttons rather than broken ones.
-    providersOnce ??= (async () => {
-      try {
-        const base = process.env.NEXT_PUBLIC_SUPABASE_URL!.replace(/\/+$/, "");
-        const response = await fetch(`${base}/auth/v1/settings`, {
-          headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY! },
-          signal: AbortSignal.timeout(8000),
-        });
-        if (!response.ok) return [];
-        const settings = (await response.json()) as { external?: Record<string, boolean> };
-        return (["google", "github"] as const).filter((p) => settings.external?.[p]);
-      } catch {
-        return [];
-      }
-    })();
-    return providersOnce;
   },
 
   async signInWithProvider(provider: OAuthProvider, next = "/dashboard") {
@@ -281,6 +350,7 @@ export const supabaseAuth: AuthService = {
     const { data, error } = await sb.auth.signInWithPassword({
       email: email.trim().toLowerCase(),
       password,
+      options: { captchaToken: await captchaToken() },
     });
     if (error) throw mapAuthError(error);
     if (!data.user) throw new AuthError("unknown");
@@ -315,7 +385,11 @@ export const supabaseAuth: AuthService = {
     const email = sessionData.session?.user.email;
     if (!email) throw new AuthError("not_configured", "No signed-in session");
 
-    const { error: verifyError } = await sb.auth.signInWithPassword({ email, password: currentPassword });
+    const { error: verifyError } = await sb.auth.signInWithPassword({
+      email,
+      password: currentPassword,
+      options: { captchaToken: await captchaToken() },
+    });
     if (verifyError) throw mapAuthError(verifyError);
 
     const { error } = await sb.auth.updateUser({ password: newPassword, current_password: currentPassword });
@@ -325,6 +399,12 @@ export const supabaseAuth: AuthService = {
   async signOut() {
     const sb = getSupabase();
     if (!sb) return;
-    await sb.auth.signOut();
+    // Supabase keeps the session in this browser when its server does not answer. On a
+    // shared computer the next student would then be inside this account.
+    const asked = await Promise.race([
+      sb.auth.signOut().catch((error: unknown) => ({ error })),
+      new Promise<{ error: unknown }>((resolve) => setTimeout(() => resolve({ error: "timeout" }), 5_000)),
+    ]);
+    if (asked.error) forgetSession();
   },
 };
