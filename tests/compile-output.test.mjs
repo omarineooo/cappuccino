@@ -38,3 +38,21 @@ test("a huge message is handled quickly", () => {
   for (const unit of ["/", "../", " /a", "/usr/", "/usr/a/ ", "a:1"]) cleanCompileOutput(unit.repeat(400_000));
   assert.ok(performance.now() - started < 1000);
 });
+
+test("a message full of slashes is read in linear time", () => {
+  for (const unit of ["/", "./", "../", "//:", "'/", "/a", "/ "]) {
+    const text = `main.cpp:1:2: error: #error ${unit.repeat(20_000 / unit.length)}`;
+    const started = performance.now();
+    cleanCompileOutput(text);
+    const took = performance.now() - started;
+    assert.ok(took < 50, `${took}ms for ${unit}`);
+  }
+});
+
+test("files outside the student's folder stay hidden, however they are written", () => {
+  for (const file of ["/etc/passwd", "//etc/passwd", "/./etc/passwd", "../../x", "./../x", "..//x", "/usr/../etc/passwd", "/usr/include/../../etc/passwd"]) {
+    for (const line of [`${file}:1:5: error: secret`, `In file included from ${file}:3,`, `  --> ${file}:1:1`, `${file}(3): secret`]) {
+      assert.match(cleanCompileOutput(line), /outside its own folder/, line);
+    }
+  }
+});
