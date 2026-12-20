@@ -39,8 +39,6 @@ export const CE_PUBLIC_URL = "https://ce.judge0.com";
 /** Values of JUDGE0_URL that mean "do not judge for real". */
 const OFF_VALUES = new Set(["off", "none", "mock", "false", "0"]);
 
-let warned = false;
-
 export function judge0Endpoint(env: NodeJS.ProcessEnv = process.env): JudgeEndpoint | null {
   const rapidKey = env.JUDGE0_RAPIDAPI_KEY?.trim();
   if (rapidKey) {
@@ -68,10 +66,6 @@ export function judge0Endpoint(env: NodeJS.ProcessEnv = process.env): JudgeEndpo
   }
 
   // Nothing configured: the public instance, so judging works with no setup.
-  if (env.SUPABASE_SERVICE_ROLE_KEY && !warned) {
-    warned = true;
-    console.warn(`[judge] JUDGE0_URL is not set: students' code and the hidden tests go to ${CE_PUBLIC_URL}.`);
-  }
   return { base: CE_PUBLIC_URL, headers: {}, mode: "ce-public" };
 }
 

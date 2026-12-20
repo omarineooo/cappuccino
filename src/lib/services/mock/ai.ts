@@ -69,7 +69,7 @@ export const mockAi: AiService = {
     }
     const make = TEMPLATES[topic] ?? fallback;
     return {
-      id: uid("brew").replace("_", "-"), // the judge accepts "brew-" ids
+      id: uid("brew"),
       source: "barista",
       rating,
       tags: [topic],
@@ -94,13 +94,5 @@ export const mockAi: AiService = {
       if (word.trim()) await sleep(18);
       yield word;
     }
-  },
-  async hint(problem, level) {
-    await sleep(300);
-    return [problem.steps.hint, problem.steps.idea, problem.steps.approach][level - 1];
-  },
-
-  async plan() {
-    return null;
   },
 };

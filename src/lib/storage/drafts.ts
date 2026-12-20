@@ -109,32 +109,3 @@ export function writeVerdict(problemId: string, verdict: StoredVerdict): void {
 export function clearVerdict(problemId: string): void {
   remove(verdictKey(problemId));
 }
-
-/** Whose drafts are on this browser. Kept after the session ends, so it can be compared at the next sign-in. */
-const OWNER_KEY = "cappuccino:owner";
-/** The anti-cheat marker (useSolveGuard): it would close the problem for the next account. */
-const SOLVING_KEY = "cappuccino.solving";
-
-/** Removes everything one account left here: code, verdicts, the open-solve marker. */
-export function clearDrafts(): void {
-  try {
-    const s = store();
-    if (!s) return;
-    Object.keys(s)
-      .filter((key) => [CODE_PREFIX, VERDICT_PREFIX, LEGACY_PREFIX].some((prefix) => key.startsWith(prefix)) || key === SOLVING_KEY || key === OWNER_KEY)
-      .forEach((key) => s.removeItem(key));
-  } catch {
-    // storage blocked: nothing was saved either
-  }
-}
-
-/**
- * Call when an account is known. Drafts of anybody else are removed first, also
- * when that account never signed out (its session expired). The same student
- * coming back keeps their code.
- */
-export function claimDrafts(userId: string): void {
-  if (read(OWNER_KEY) === userId) return;
-  clearDrafts();
-  write(OWNER_KEY, userId);
-}

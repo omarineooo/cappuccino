@@ -1,57 +1,22 @@
 import type { AiService } from "./contracts";
-import type { AiRequestBody, AiStreamEvent } from "./protocol";
+import type { GenerateRequest } from "./contracts";
+import type { Problem } from "@/lib/types";
 import { readEventStream } from "./sse";
 import { mockAi } from "./mock/ai";
 
 /**
- * Real Barista. Chat goes to /api/ai/chat; brewing, hints and the practice plan go
- * to /api/ai. The server talks to the models, so no key reaches this file. The
- * switchboard picks it as soon as the server has an AI key.
+ * Real Barista: the browser posts to /api/ai/chat and the server talks to the
+ * model, so the key stays server-side. Nothing else in the app changes when a
+ * key is added: the switchboard picks this file as soon as AI_API_KEY is set.
  */
 
 type AiEvent = { type: "text"; text: string } | { type: "error"; message: string };
 
-async function* call(body: AiRequestBody): AsyncGenerator<AiStreamEvent> {
-  const response = await fetch("/api/ai", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  if (!response.ok) {
-    const data = (await response.json().catch(() => null)) as { message?: string } | null;
-    throw Object.assign(new Error(data?.message ?? `Barista is not reachable right now (HTTP ${response.status}).`), { status: response.status });
-  }
-  for await (const event of readEventStream<AiStreamEvent>(response)) {
-    if (event.type === "error") throw new Error(event.message);
-    yield event;
-  }
-}
-
 export const liveAi: AiService = {
-  async generateProblem(req, onStage) {
-    try {
-      for await (const event of call({ action: "generate", topic: req.topic, rating: req.rating })) {
-        if (event.type === "stage") onStage?.(event.stage);
-        else if (event.type === "problem") return event.problem;
-      }
-    } catch (error) {
-      // No accounts on the server (the offline demo): the template generator still works.
-      if ((error as { status?: number }).status === 503) return mockAi.generateProblem(req, onStage);
-      throw error;
-    }
-    throw new Error("Barista closed the connection before the problem was ready.");
-  },
-
-  async hint(problem, level) {
-    try {
-      for await (const event of call({ action: "hint", problemId: problem.id, level })) if (event.type === "hint") return event.text;
-    } catch (error) {
-      const own = [problem.steps.hint, problem.steps.idea, problem.steps.approach][level - 1];
-      if (own && [400, 503].includes((error as { status?: number }).status ?? 0)) return own;
-      throw error;
-    }
-    throw new Error("No hint came back. Try again.");
-  },
-
-  async plan() {
-    for await (const event of call({ action: "plan" })) if (event.type === "plan") return { ratings: event.ratings, next: event.next };
-    return null;
+  generateProblem(req: GenerateRequest, onStage?: (stage: number) => void): Promise<Problem> {
+    // Brewing a whole verified problem is a bigger job than a chat turn and is not
+    // wired yet, so it keeps using the template generator. Chat is the real one.
+    return mockAi.generateProblem(req, onStage);
   },
 
   async *chat(context, history) {
@@ -71,7 +36,6 @@ export const liveAi: AiService = {
             }
           : null,
         code: context.code ?? null,
-        language: context.language ?? null,
         result: context.result ?? null,
         locale: context.locale,
         messages: history.map((message) => ({ role: message.role, content: message.content })),
