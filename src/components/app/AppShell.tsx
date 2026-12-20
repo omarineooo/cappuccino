@@ -10,7 +10,7 @@ import { ButtonLink } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
 import { services } from "@/lib/services";
-import { RequireUser } from "@/components/auth/RequireUser";
+import { RequireUser, signingOut } from "@/components/auth/RequireUser";
 import { cn } from "@/lib/utils";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -95,6 +95,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => {
+                  // Home, not the sign-in page the login wall would pick.
+                  signingOut();
                   void services.auth.signOut();
                   signOut();
                   router.push("/");

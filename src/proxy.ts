@@ -32,7 +32,26 @@ function toSignIn(request: NextRequest) {
   return away;
 }
 
+/**
+ * HTTPS only in production. The host (Railway) ends TLS and says how the visitor
+ * came in with x-forwarded-proto; plain http gets a permanent redirect, and HSTS
+ * (next.config.ts) keeps the browser on https afterwards. Local runs are left alone.
+ */
+function toHttps(request: NextRequest): NextResponse | null {
+  if (process.env.NODE_ENV !== "production") return null;
+  if (request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() !== "http") return null;
+  const host = request.nextUrl.hostname;
+  if (host === "localhost" || host === "127.0.0.1" || host === "[::1]") return null;
+  const secure = request.nextUrl.clone();
+  secure.protocol = "https:";
+  secure.port = "";
+  return NextResponse.redirect(secure, 308);
+}
+
 export async function proxy(request: NextRequest) {
+  const insecure = toHttps(request);
+  if (insecure) return insecure;
+
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
   if (!url || !key) return NextResponse.next();
@@ -46,7 +65,11 @@ export async function proxy(request: NextRequest) {
     // Still no way in without any session at all: a link click from the landing
     // page to /problems used to open it signed out. Reading the cookie names costs
     // nothing; a forged cookie gets past here but not past the API routes.
-    if (needsAuth && !hasSessionCookie(request.cookies.getAll())) return toSignIn(request);
+    // A prefetch is let through: a redirect stored in the router's cache would send a
+    // student who signs in a moment later back to /auth. The page stays empty for a
+    // visitor anyway (RequireUser).
+    const prefetch = request.headers.get("next-router-prefetch") !== null;
+    if (needsAuth && !prefetch && !hasSessionCookie(request.cookies.getAll())) return toSignIn(request);
     return NextResponse.next();
   }
 
