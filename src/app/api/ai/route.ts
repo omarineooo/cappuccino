@@ -5,7 +5,7 @@ import { reserve, spend } from "@/lib/server/ai/budget";
 import { chatMessages } from "@/lib/server/ai/chat";
 import { buildProblem, storeProblem, type Scenario } from "@/lib/server/ai/factory";
 import { asInt, asObject, asText, looksLikeCode, parseJsonObject } from "@/lib/server/ai/parse";
-import { explain, paidAsk, startTalking, tutorAnswer } from "@/lib/server/ai/paid";
+import { chatLimit, explain, paidAsk, startTalking, tutorAnswer } from "@/lib/server/ai/paid";
 import { aiConfigured } from "@/lib/server/ai/providers";
 import { writeHints } from "@/lib/server/ai/skills";
 import { findSkill, problemsLeft } from "@/lib/server/path/state";
@@ -276,7 +276,7 @@ export async function POST(request: Request) {
   if (body.action === "chat") {
     const chat = chatMessages({ ...asObject(body.context), messages: body.messages });
     if (!chat) return jsonError(400, "bad_request", "messages must contain at least one message.");
-    const wait = rateLimit(`aichat:user:${user.id}`, 8, 60_000);
+    const wait = chatLimit(user.id);
     if (wait) return tooMany(wait);
     return talk(async (send) => {
       await tutorAnswer(user, chat, { signal: request.signal, onText: (text) => send({ type: "delta", text }) });

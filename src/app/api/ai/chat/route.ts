@@ -1,9 +1,9 @@
 import { asObject } from "@/lib/server/ai/parse";
 import { chatMessages } from "@/lib/server/ai/chat";
-import { explain, startTalking, tutorAnswer } from "@/lib/server/ai/paid";
+import { chatLimit, explain, startTalking, tutorAnswer } from "@/lib/server/ai/paid";
 import { aiConfigured } from "@/lib/server/ai/providers";
 import { requireUser, tooMany } from "@/lib/server/guard";
-import { clientIp, envLimit, ipKey, rateLimit, readJson } from "@/lib/server/limits";
+import { clientIp, ipKey, readJson } from "@/lib/server/limits";
 import { eventStream, jsonError } from "@/lib/server/sse";
 
 /**
@@ -24,7 +24,6 @@ import { eventStream, jsonError } from "@/lib/server/sse";
 export const maxDuration = 60;
 
 const MAX_BODY_BYTES = 128_000;
-const DAY = 86_400_000;
 
 type ChatEvent = { type: "text"; text: string } | { type: "done" };
 
@@ -54,10 +53,7 @@ export async function POST(request: Request) {
   const chat = chatMessages(asObject(read.value));
   if (!chat) return jsonError(400, "bad_request", "Ask a question first.");
 
-  const wait =
-    rateLimit(`aichat:user:${payer.id}`, 8, 60_000) ||
-    rateLimit(`aichatday:${payer.id}`, envLimit("AI_USER_DAILY_LIMIT", 150), DAY) ||
-    rateLimit("aichatsite", envLimit("AI_DAILY_LIMIT", 3000), DAY);
+  const wait = chatLimit(payer.id);
   if (wait) return tooMany(wait);
 
   const done = startTalking(payer.id);

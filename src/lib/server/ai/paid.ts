@@ -1,4 +1,5 @@
 import { createAdminClient } from "@/lib/supabase/admin";
+import { envLimit, rateLimit } from "../limits.ts";
 import { PublicError } from "../public-error.ts";
 import { BudgetError, reserve, spend } from "./budget.ts";
 import type { Chat } from "./chat.ts";
@@ -11,6 +12,18 @@ export interface Payer {
   id: string;
   address: string;
 }
+
+const DAY = 86_400_000;
+
+/**
+ * How often one payer, and the whole site, may ask the tutor. In one place, because chat
+ * has two doors (/api/ai/chat and /api/ai): a limit on one of them is not a limit.
+ * Returns the seconds to wait, 0 when the question may go ahead.
+ */
+export const chatLimit = (id: string): number =>
+  rateLimit(`aichat:user:${id}`, 8, 60_000) ||
+  rateLimit(`aichatday:${id}`, envLimit("AI_USER_DAILY_LIMIT", 150), DAY) ||
+  rateLimit("aichatsite", envLimit("AI_DAILY_LIMIT", 3000), DAY);
 
 /** Reserves the worst case, calls the model, charges the real cost. */
 export async function paidAsk(payer: Payer, messages: AiMessage[], options: AskOptions & { signal: AbortSignal; once?: boolean }) {
