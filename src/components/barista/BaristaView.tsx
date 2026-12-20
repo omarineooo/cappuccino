@@ -45,16 +45,16 @@ export function BaristaView() {
     let live = true;
     const key = `plan:${userId}`;
     const hit = planCache.get(key);
-    if (hit !== undefined) {
-      setNext(hit);
-      return;
-    }
-    services.ai.plan().then(
-      (plan) => {
-        const suggestion = plan?.next ?? null;
-        planCache.set(key, suggestion);
-        if (live) setNext(suggestion);
-      },
+    const suggestion =
+      hit !== undefined
+        ? Promise.resolve(hit)
+        : services.ai.plan().then((plan) => {
+            const fresh = plan?.next ?? null;
+            planCache.set(key, fresh);
+            return fresh;
+          });
+    suggestion.then(
+      (value) => live && setNext(value),
       () => {}, // only a suggestion: the page works without it
     );
     return () => {

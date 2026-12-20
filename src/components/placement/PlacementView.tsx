@@ -13,7 +13,7 @@ import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
 import { cn, rankFor, uid } from "@/lib/utils";
 import { Logo } from "@/components/brand/Logo";
-import { Button } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
 import { TodaysCup } from "@/components/widgets/TodaysCup";
 import { SolveWorkspace } from "@/components/solve/SolveWorkspace";
@@ -264,9 +264,15 @@ export function PlacementView() {
               ))}
             </div>
             {flagged && <p className="mt-4 rounded-full bg-bad/10 px-4 py-2 text-sm font-semibold text-bad">{d.placement.flagged}</p>}
-            <Button size="lg" className="mt-8" onClick={() => router.push("/dashboard")}>
-              {d.placement.toDashboard}
-            </Button>
+            <div className="mt-8 flex flex-col items-center gap-3">
+              <Button size="lg" onClick={() => router.push("/dashboard")}>
+                {d.placement.toDashboard}
+              </Button>
+              <ButtonLink href="/path" variant="ghost" size="sm">
+                {d.path.chooseField}
+              </ButtonLink>
+              <p className="max-w-[40ch] text-sm text-muted">{d.path.optional}</p>
+            </div>
           </motion.main>
         )}
       </AnimatePresence>

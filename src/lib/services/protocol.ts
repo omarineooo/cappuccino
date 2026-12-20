@@ -32,6 +32,8 @@ export interface AiGenerateBody {
   action: "generate";
   topic: TopicId;
   rating: number;
+  /** A skill of the caller's own path. The server then picks the topic itself. */
+  skill?: string;
 }
 
 export interface AiHintBody {

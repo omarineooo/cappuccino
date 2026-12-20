@@ -32,15 +32,18 @@ export interface Reservation {
   tokens: number;
 }
 
-/** Takes `tokens` from all budgets, or throws BudgetError. Fails closed. */
-export async function reserve(db: SupabaseClient | null, userId: string, address: string, tokens: number): Promise<Reservation> {
+/**
+ * Takes `tokens` from all budgets, or throws BudgetError. Fails closed. `once`: research
+ * for a new path, which has its own small budget and leaves the student's day alone.
+ */
+export async function reserve(db: SupabaseClient | null, userId: string, address: string, tokens: number, once = false): Promise<Reservation> {
   const date = day();
   // The address is hashed: the table does not need to know where people live.
   const place = createHash("sha256").update(`${process.env.SUPABASE_SERVICE_ROLE_KEY ?? ""}|${date}|${address}`).digest("hex").slice(0, 32);
-  const keys = ["site", `user:${userId}`, `ip:${place}`];
+  const keys = ["site", `${once ? "research" : "user"}:${userId}`, `ip:${place}`];
   const limits = [
     envLimit("AI_DAILY_TOKENS", 1_000_000),
-    envLimit("AI_USER_DAILY_TOKENS", 100_000),
+    once ? envLimit("AI_USER_RESEARCH_TOKENS", 30_000) : envLimit("AI_USER_DAILY_TOKENS", 200_000),
     // Several students can share one address, but not the whole site budget.
     envLimit("AI_IP_DAILY_TOKENS", 500_000),
   ];

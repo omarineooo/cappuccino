@@ -11,7 +11,7 @@ import { authAttempt, hasSessionCookie } from "@/lib/server/auth-attempts";
  * behaves exactly as it did before.
  */
 
-const PROTECTED = ["/dashboard", "/problems", "/history", "/barista", "/placement", "/profile"];
+const PROTECTED = ["/dashboard", "/problems", "/history", "/barista", "/path", "/placement", "/profile"];
 
 /**
  * A soft navigation or a prefetch asks Next for one route segment, not a document:
@@ -101,6 +101,7 @@ export const config = {
     "/problems/:path*",
     "/history/:path*",
     "/barista/:path*",
+    "/path/:path*",
     "/placement/:path*",
     "/profile/:path*",
     "/((?!api|_next/static|_next/image|favicon.ico|.*\\..*).*)",

@@ -24,7 +24,9 @@ export function parseJsonObject(text: string): Raw | null {
   if (start === -1 || end <= start) return null;
   const body = text.slice(start, end + 1);
   // Second try: models often put a real line break, or a lone backslash, inside a string.
-  for (const json of [body, body.replace(/"(?:[^"\\]|\\[\s\S])*"/g, (s) => s.replace(/\r?\n/g, "\\n").replace(/\t/g, "\\t").replace(/\\(?!["\\/bfnrtu])/g, "\\\\"))]) {
+  const mended = body.replace(/"(?:[^"\\]|\\[\s\S])*"/g, (s) => s.replace(/\r?\n/g, "\\n").replace(/\t/g, "\\t").replace(/\\(?!["\\/bfnrtu])/g, "\\\\"));
+  // Third: one closing brace too many.
+  for (const json of [body, mended, mended.replace(/\}\s*\}$/, "}")]) {
     try {
       return asObject(JSON.parse(json));
     } catch {

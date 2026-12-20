@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SampleTest } from "@/lib/types";
 import { inParallel, outputMatches, runCode, type Judge0Submission } from "../judge0.ts";
-import { asInt, asObject, asText, fenced, looksLikeCode, parseJsonObject } from "./parse.ts";
+import { asInt, asObject, asText, dropTags, fenced, looksLikeCode, parseJsonObject } from "./parse.ts";
 import { AiError, ask, type AiMessage, type AskOptions } from "./providers.ts";
 import { reviewProblem, writeProblem, writeSolution } from "./skills.ts";
 
@@ -25,8 +25,16 @@ const WIDTH = 3;
 
 const SETTINGS = ["a coffee shop", "a night train", "a robot arm", "a library", "a desert caravan", "a football academy", "a radio station", "a fish market", "a solar farm", "a chess club", "a delivery drone", "a museum", "a water network", "a game level", "a printing press", "a bakery"];
 
+/** The real task a problem is written from. */
+export interface Scenario {
+  id: string;
+  scenario: string;
+}
+
 export interface BuiltProblem {
   id: string;
+  /** The skill of a learning path it trains. */
+  skill?: string;
   title: string;
   rating: number;
   topic: string;
@@ -48,13 +56,14 @@ export async function buildProblem(
   topic: string,
   rating: number,
   options: { signal?: AbortSignal; onStage?: (stage: number) => void; deadline: number; tokens: number },
+  skill?: Scenario,
 ): Promise<BuildOutcome> {
   let spent = 0;
   while (true) {
     const started = Date.now();
     let outcome: BuildOutcome;
     try {
-      outcome = await tryProblem(topic, rating, options);
+      outcome = await tryProblem(topic, rating, options, skill);
     } catch (error) {
       if (error instanceof AiError) throw new AiError(error.message, error.tokens + spent);
       throw error;
@@ -73,6 +82,7 @@ async function tryProblem(
   topic: string,
   rating: number,
   options: { signal?: AbortSignal; onStage?: (stage: number) => void; deadline: number },
+  skill?: Scenario,
 ): Promise<BuildOutcome> {
   let tokens = 0;
   const drop = (reason: string): BuildOutcome => ({ problem: null, reason, tokens });
@@ -96,7 +106,13 @@ async function tryProblem(
   };
 
   options.onStage?.(0);
-  const draft = (await model(writeProblem(topic, rating, SETTINGS[Math.floor(Math.random() * SETTINGS.length)]), "Write the two blocks now.", { temperature: 0.7 })).text;
+  const draft = (
+    await model(
+      writeProblem(topic, rating, skill ? null : SETTINGS[Math.floor(Math.random() * SETTINGS.length)]),
+      `${skill ? `<scenario>\n${dropTags(skill.scenario, "scenario")}\n</scenario>\n\n` : ""}Write the two blocks now.`,
+      { temperature: 0.7 },
+    )
+  ).text;
   // Some answers drop the fence around the JSON: then it is what comes before the program.
   const raw = parseJsonObject(fenced(draft, "json") ?? draft.split(/```(?:python|py)\b/i)[0]) ?? {};
   const generator = fenced(draft, "python", "py");
@@ -174,13 +190,16 @@ async function tryProblem(
   }
 
   const tested = [...pairs, ...proven];
+  // Points follow the rating, so it is the reviewer's: a student can ask for 2400, or steer
+  // a scenario, and still get something easy.
+  const reviewed = Math.round(asInt(review.rating, 800, 800, rating + 200) / 100) * 100;
   return {
     tokens,
     problem: {
       id: `brew-${randomUUID().replaceAll("-", "").slice(0, 20)}`,
       title,
-      // Between what was asked for and what the reviewer thinks.
-      rating: Math.max(800, Math.round((rating + asInt(review.rating, rating, rating - 400, rating + 400)) / 200) * 100),
+      ...(skill ? { skill: skill.id } : {}),
+      rating: reviewed,
       topic,
       statement,
       inputFormat,
@@ -209,6 +228,7 @@ export async function storeProblem(db: SupabaseClient, problem: BuiltProblem, ow
         title: problem.title,
         rating: problem.rating,
         tags: [problem.topic],
+        ...(problem.skill ? { skill: problem.skill } : {}),
         time_limit_sec: problem.timeLimitSec,
         memory_limit_mb: problem.memoryLimitMb,
         statement: problem.statement,

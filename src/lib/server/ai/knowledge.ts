@@ -59,7 +59,7 @@ const STOP = new Set(
   "explain define meaning search look difference vs about tell need write a an and are as at be but by can code do does for from give help hint how i if in is it its me my not of on one or please print problem problems question solution solve solved still the then this to use using want was what when where which why with work wrong answer test tests time limit exceeded tle wa ac rte you your algorithm algorithms finding find computing number data method technique introduction between full input output case cases".split(" "),
 );
 
-const words = (text: string) => (text.toLowerCase().normalize("NFKD").match(/[a-z][a-z0-9]+/g) ?? []).map((w) => (w.length > 4 ? w.replace(/(?:es|s)$/, "") : w));
+export const words = (text: string) => (text.toLowerCase().normalize("NFKD").match(/[a-z][a-z0-9]+/g) ?? []).map((w) => (w.length > 4 ? w.replace(/(?:es|s)$/, "") : w));
 
 /** The technical words of a question, in English. Empty when there are none. */
 export function searchTerms(question: string): string {
@@ -72,6 +72,21 @@ export function searchTerms(question: string): string {
 function names(heading: string, asked: Set<string>): boolean {
   const own = [...new Set(words(heading))].filter((w) => !STOP.has(w));
   return own.length > 0 && own.filter((w) => asked.has(w)).length / own.length >= 0.6;
+}
+
+/**
+ * "Framing (social sciences)", "Handshake (company)": when Wikipedia has to say which
+ * meaning an article is about, a reading list only wants a technical one.
+ */
+export function technical(title: string): boolean {
+  const meaning = /\(([^)]*)\)\s*$/.exec(title)?.[1];
+  return meaning === undefined || /comput|program|algorithm|data|software|hardware|network|protocol|mathemat|graph|index|logic|statistic|machine|signal|electr|engineering|physics|geometry|unix|file|game|language/i.test(meaning);
+}
+
+/** True when a text uses most of the words that were asked for. */
+export function covers(text: string, asked: Set<string>): boolean {
+  const used = new Set(words(text));
+  return asked.size > 0 && [...asked].filter((w) => used.has(w)).length / asked.size >= 0.6;
 }
 
 async function shelf(terms: string, signal: AbortSignal): Promise<Source[]> {
@@ -104,14 +119,18 @@ async function shelf(terms: string, signal: AbortSignal): Promise<Source[]> {
   });
 }
 
-/** Wikipedia's own search: free, no key, and it returns a short extract with each hit. */
-async function web(terms: string, signal: AbortSignal): Promise<Source[]> {
+/**
+ * Wikipedia's own search: free, no key, and it returns a short extract with each hit.
+ * `loose`: the words may be in the extract instead of the title, for a reading list
+ * (a person picks from it) rather than for a model's answer.
+ */
+export async function web(terms: string, signal: AbortSignal, loose = false): Promise<Source[]> {
   if (process.env.AI_WEB_SEARCH?.trim().toLowerCase() === "off") return [];
   const params = new URLSearchParams({
     action: "query",
     format: "json",
     generator: "search",
-    gsrsearch: `${terms} algorithm`,
+    gsrsearch: loose ? terms : `${terms} algorithm`,
     gsrlimit: "4",
     prop: "extracts",
     exintro: "1",
@@ -130,7 +149,7 @@ async function web(terms: string, signal: AbortSignal): Promise<Source[]> {
   return pages
     .sort((a, b) => (a.index ?? 9) - (b.index ?? 9))
     .flatMap(({ title, extract }) =>
-      title && extract && names(title.replace(/\(.*\)/, ""), asked)
+      title && extract && (names(title.replace(/\(.*\)/, ""), asked) || (loose && covers(`${title} ${extract}`, asked))) && (!loose || technical(title))
         ? [{ title: `${title} (Wikipedia)`, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replaceAll(" ", "_"))}`, text: extract.slice(0, MAX_TEXT) }]
         : [],
     );
