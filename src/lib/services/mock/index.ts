@@ -56,6 +56,11 @@ export const mockAuth: AuthService = {
     return { id: uid("user"), name: key.split("@")[0], email: key, level: null, joinedAt: new Date().toISOString() };
   },
 
+  async availableProviders() {
+    // The demo has no provider to send anyone to.
+    return [];
+  },
+
   async signInWithProvider() {
     throw new AuthError("not_configured", "Demo mode has no OAuth providers");
   },

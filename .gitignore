@@ -43,3 +43,7 @@ next-env.d.ts
 
 # Local Claude settings
 .claude/settings.local.json
+
+# private notes (never commit)
+docs/ai.txt
+Imgs/

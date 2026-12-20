@@ -12,6 +12,7 @@ export type AuthErrorCode =
   | "invalid_code"
   | "code_expired"
   | "rate_limited"
+  | "email_limit"
   | "weak_password"
   | "not_configured"
   | "network"

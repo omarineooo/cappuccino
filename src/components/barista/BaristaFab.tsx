@@ -1,15 +1,20 @@
 "use client";
 
-import Link from "next/link";
+import dynamic from "next/dynamic";
+import { useState } from "react";
 import { usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "motion/react";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
+import { useHydrated } from "@/lib/persistent";
+
+// The chat sheet loads only when someone opens it.
+const ChatPanel = dynamic(() => import("@/components/solve/ChatPanel").then((m) => m.ChatPanel), { ssr: false });
 
 /** A cup with rising steam: Barista's mark. The steam loops while motion is allowed. */
-function BaristaMark({ animate }: { animate: boolean }) {
+export function BaristaMark({ animate = false, className = "size-7" }: { animate?: boolean; className?: string }) {
   return (
-    <svg viewBox="0 0 32 32" className="size-7" aria-hidden>
+    <svg viewBox="0 0 32 32" className={className} aria-hidden>
       {[10, 15, 20].map((x, i) => (
         <motion.path
           key={x}
@@ -21,7 +26,16 @@ function BaristaMark({ animate }: { animate: boolean }) {
           className="text-caramel"
           initial={{ opacity: 0.2, y: 2 }}
           animate={animate ? { opacity: [0, 0.9, 0], y: [3, -1, -4] } : { opacity: 0.7, y: 0 }}
-          transition={animate ? { duration: 2.4, repeat: Infinity, delay: i * 0.45, ease: "easeOut" } : undefined}
+          transition={
+            animate
+              ? {
+                  duration: 2.4,
+                  repeat: Infinity,
+                  delay: i * 0.45,
+                  ease: "easeOut",
+                }
+              : undefined
+          }
         />
       ))}
       <path d="M5 14h20v4.5a8 8 0 0 1-8 8h-4a8 8 0 0 1-8-8V14Z" fill="currentColor" />
@@ -50,34 +64,74 @@ function FabBody({ label }: { label: string }) {
   );
 }
 
-const enter = { initial: { y: 24, opacity: 0, scale: 0.9 }, animate: { y: 0, opacity: 1, scale: 1 }, transition: { type: "spring" as const, stiffness: 260, damping: 22, delay: 0.4 } };
+const enter = {
+  initial: { y: 24, opacity: 0, scale: 0.9 },
+  animate: { y: 0, opacity: 1, scale: 1 },
+  transition: {
+    type: "spring" as const,
+    stiffness: 260,
+    damping: 22,
+    delay: 0.4,
+  },
+};
 
 /** The floating Barista button on a solve page: opens the chat about this problem. */
 export function BaristaFab({ onClick, className }: { onClick: () => void; className?: string }) {
   const { d } = useI18n();
   return (
-    <motion.button type="button" onClick={onClick} className={cn(fabClass, className ?? ABOVE_TABS)} aria-label={d.solve.baristaOpen} {...enter} whileHover={{ y: -3 }}>
+    <motion.button
+      type="button"
+      onClick={onClick}
+      className={cn(fabClass, className ?? ABOVE_TABS)}
+      aria-label={d.solve.baristaOpen}
+      {...enter}
+      whileHover={{ y: -3 }}
+    >
       <FabBody label={d.chat.title} />
     </motion.button>
   );
 }
 
-const MotionLink = motion.create(Link);
-
-/** Where the site-wide button stays hidden: pages with their own Barista or none at all. */
-const HIDDEN = [/^\/auth/, /^\/placement/, /^\/barista(\/|$)/, /^\/problems\/.+/];
+/**
+ * Where the site-wide button stays hidden: solve pages have their own (which
+ * knows the problem), and the placement test and sign-in have none.
+ */
+const HIDDEN = [/^\/auth/, /^\/placement/, /^\/barista\/.+/, /^\/problems\/.+/];
 
 /** Pages inside the app shell, which shows a tab bar on phones. */
-const OWN_TABS = [/^\/dashboard/, /^\/problems/, /^\/history/, /^\/profile/];
+const OWN_TABS = [/^\/dashboard/, /^\/problems/, /^\/history/, /^\/profile/, /^\/barista/];
 
-/** The floating Barista button everywhere else: takes the student to Barista. */
+/** The floating Barista button everywhere else: opens a general ICPC chat. */
 export function FloatingBarista() {
   const { d } = useI18n();
   const pathname = usePathname() ?? "/";
+  const [open, setOpen] = useState(false);
+  // Mounted on first open, then kept so the conversation and the exit animation survive.
+  const [used, setUsed] = useState(false);
+  // Drawn after hydration: it sits outside the page's own tree and its label
+  // follows the saved language, which the server cannot know.
+  const hydrated = useHydrated();
+  if (!hydrated) return null;
   if (HIDDEN.some((re) => re.test(pathname))) return null;
   return (
-    <MotionLink href="/barista" className={cn(fabClass, OWN_TABS.some((re) => re.test(pathname)) ? ABOVE_TABS : AT_EDGE)} aria-label={d.solve.baristaOpen} {...enter} whileHover={{ y: -3 }}>
-      <FabBody label={d.chat.title} />
-    </MotionLink>
+    <>
+      {!open && (
+        <motion.button
+          type="button"
+          onClick={() => {
+            setUsed(true);
+            setOpen(true);
+          }}
+          className={cn(fabClass, OWN_TABS.some((re) => re.test(pathname)) ? ABOVE_TABS : AT_EDGE)}
+          aria-label={d.solve.baristaOpen}
+          aria-haspopup="dialog"
+          {...enter}
+          whileHover={{ y: -3 }}
+        >
+          <FabBody label={d.chat.title} />
+        </motion.button>
+      )}
+      {used && <ChatPanel open={open} onClose={() => setOpen(false)} />}
+    </>
   );
 }

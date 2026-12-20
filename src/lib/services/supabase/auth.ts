@@ -25,6 +25,8 @@ function requireClient() {
 
 type SupaError = { message?: string; code?: string; status?: number } | null;
 
+let providersOnce: Promise<OAuthProvider[]> | null = null;
+
 function mapAuthError(error: SupaError): AuthError {
   const message = error?.message ?? "";
   const code = error?.code ?? "";
@@ -35,6 +37,8 @@ function mapAuthError(error: SupaError): AuthError {
   if (code === "user_already_exists" || /already registered|already exists/i.test(message)) return new AuthError("email_exists", message);
   if (code === "otp_expired" || /expired/i.test(message)) return new AuthError("code_expired", message);
   if (/token has expired or is invalid|invalid token|invalid otp/i.test(message)) return new AuthError("invalid_code", message);
+  // The project's mail quota, not the user's tries: tell them to use a password.
+  if (/email rate limit|over_email_send_rate_limit/i.test(`${code} ${message}`)) return new AuthError("email_limit", message);
   if (error?.status === 429 || /rate limit|too many requests|only request this after/i.test(message)) return new AuthError("rate_limited", message);
   if (code === "weak_password" || /password should be|weak password|known to be weak/i.test(message)) return new AuthError("weak_password", message);
   if (/unique|duplicate key/i.test(message)) return new AuthError("username_taken", message);
@@ -240,6 +244,26 @@ export const supabaseAuth: AuthService = {
     const row = await ensureProfile(data.user);
     await recordLogin("code");
     return toProfile(data.user, row);
+  },
+
+  async availableProviders() {
+    // Public settings of the project: which providers the dashboard switched on.
+    // Asked once per page load; a failure shows no social buttons rather than broken ones.
+    providersOnce ??= (async () => {
+      try {
+        const base = process.env.NEXT_PUBLIC_SUPABASE_URL!.replace(/\/+$/, "");
+        const response = await fetch(`${base}/auth/v1/settings`, {
+          headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY! },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (!response.ok) return [];
+        const settings = (await response.json()) as { external?: Record<string, boolean> };
+        return (["google", "github"] as const).filter((p) => settings.external?.[p]);
+      } catch {
+        return [];
+      }
+    })();
+    return providersOnce;
   },
 
   async signInWithProvider(provider: OAuthProvider, next = "/dashboard") {

@@ -8,19 +8,34 @@ import { verdictStyle } from "@/components/ui/Verdict";
 import { cn } from "@/lib/utils";
 import { backendConfig } from "@/lib/services/config";
 import type { StoredVerdict } from "@/lib/storage/drafts";
+import { ChatMarkdown } from "@/components/barista/ChatMarkdown";
+import { BaristaMark } from "@/components/barista/BaristaFab";
 
 export type JudgeState =
   | { phase: "idle" }
   | { phase: "running"; test: number; total: number; mode: "samples" | "full" }
-  | { phase: "done"; result: JudgeResult; diagnosis?: Diagnosis; mode: "samples" | "full" };
+  | {
+      phase: "done";
+      result: JudgeResult;
+      diagnosis?: Diagnosis;
+      mode: "samples" | "full";
+    };
+
+/** Barista's streamed reason for a failed run. */
+export type Explanation = { text: string; status: "loading" | "done" };
 
 export function VerdictPanel({
   state,
   onAsk,
   lastResult,
+  explain,
+  onContinue,
 }: {
   state: JudgeState;
   onAsk?: () => void;
+  explain?: Explanation | null;
+  /** Opens the chat with the explanation in it. */
+  onContinue?: () => void;
   /** The verdict of the last run on this problem, kept across visits. Never shown as fresh. */
   lastResult?: StoredVerdict | null;
 }) {
@@ -65,18 +80,32 @@ export function VerdictPanel({
               </span>
             </div>
             <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-crema/10">
-              <motion.div className="h-full rounded-full bg-caramel" animate={{ width: `${(state.test / state.total) * 100}%` }} transition={{ ease: "easeOut", duration: 0.2 }} />
+              <motion.div
+                className="h-full rounded-full bg-caramel"
+                animate={{ width: `${(state.test / state.total) * 100}%` }}
+                transition={{ ease: "easeOut", duration: 0.2 }}
+              />
             </div>
           </motion.div>
         )}
 
-        {state.phase === "done" && <Result key="done" state={state} onAsk={onAsk} />}
+        {state.phase === "done" && <Result key="done" state={state} onAsk={onAsk} explain={explain} onContinue={onContinue} />}
       </AnimatePresence>
     </div>
   );
 }
 
-function Result({ state, onAsk }: { state: Extract<JudgeState, { phase: "done" }>; onAsk?: () => void }) {
+function Result({
+  state,
+  onAsk,
+  explain,
+  onContinue,
+}: {
+  state: Extract<JudgeState, { phase: "done" }>;
+  onAsk?: () => void;
+  explain?: Explanation | null;
+  onContinue?: () => void;
+}) {
   const { d } = useI18n();
   const { result, diagnosis } = state;
   const s = verdictStyle[result.verdict];
@@ -90,7 +119,16 @@ function Result({ state, onAsk }: { state: Extract<JudgeState, { phase: "done" }
           initial={{ scale: 0.6, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ type: "spring", stiffness: 420, damping: 18 }}
-          className={cn("inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-bold", ok ? "bg-ok-dark/15 text-ok-dark" : result.verdict === "time_limit" || result.verdict === "memory_limit" ? "bg-warn-dark/15 text-warn-dark" : result.verdict === "compilation_error" ? "bg-info-dark/15 text-info-dark" : "bg-bad-dark/15 text-bad-dark")}
+          className={cn(
+            "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-bold",
+            ok
+              ? "bg-ok-dark/15 text-ok-dark"
+              : result.verdict === "time_limit" || result.verdict === "memory_limit"
+                ? "bg-warn-dark/15 text-warn-dark"
+                : result.verdict === "compilation_error"
+                  ? "bg-info-dark/15 text-info-dark"
+                  : "bg-bad-dark/15 text-bad-dark",
+          )}
         >
           <s.Icon className="size-4" aria-hidden />
           <bdi>{d.verdict[result.verdict]}</bdi>
@@ -106,17 +144,10 @@ function Result({ state, onAsk }: { state: Extract<JudgeState, { phase: "done" }
         </span>
       </div>
 
-      {result.compileOutput && (
-        <pre className="code max-h-24 overflow-auto rounded-lg bg-night px-3 py-2 text-xs text-bad-dark">{result.compileOutput}</pre>
-      )}
+      {result.compileOutput && <pre className="code max-h-24 overflow-auto rounded-lg bg-night px-3 py-2 text-xs text-bad-dark">{result.compileOutput}</pre>}
 
       {diag && diagnosis && (
-        <motion.div
-          initial={{ opacity: 0, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.15 }}
-          className="rounded-xl bg-night-3/60 p-3.5"
-        >
+        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="rounded-xl bg-night-3/60 p-3.5">
           <p className="flex items-center gap-1.5 text-xs font-semibold text-info-dark">
             <Sparkles className="size-3.5" aria-hidden />
             {diagnosis.confidence === "likely" ? d.diag.likely : d.diag.possible}
@@ -127,7 +158,7 @@ function Result({ state, onAsk }: { state: Extract<JudgeState, { phase: "done" }
             <span className="font-semibold text-caramel">{d.diag.fixLabel}: </span>
             {diag.fix}
           </p>
-          {onAsk && (
+          {onAsk && !explain && (
             <button
               type="button"
               onClick={onAsk}
@@ -135,6 +166,42 @@ function Result({ state, onAsk }: { state: Extract<JudgeState, { phase: "done" }
             >
               <MessageCircle className="size-4" aria-hidden />
               {d.solve.askWhy}
+            </button>
+          )}
+        </motion.div>
+      )}
+
+      {!ok && explain && (
+        <motion.div
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.2 }}
+          className="rounded-xl bg-crema p-3.5 text-espresso"
+          aria-live="polite"
+          aria-busy={explain.status === "loading"}
+        >
+          <p className="flex items-center gap-2 text-xs font-bold text-mocha">
+            <BaristaMark className="size-5" />
+            {d.chat.explainTitle}
+          </p>
+          <div className="mt-1.5 max-h-56 overflow-y-auto text-sm leading-relaxed" dir="auto">
+            {explain.text ? (
+              <ChatMarkdown text={explain.text} />
+            ) : (
+              <span className="inline-flex items-center gap-2 text-muted">
+                <span className="size-1.5 animate-ping rounded-full bg-mocha" />
+                {d.chat.explaining}
+              </span>
+            )}
+          </div>
+          {onContinue && explain.status === "done" && (
+            <button
+              type="button"
+              onClick={onContinue}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-espresso px-3.5 py-1.5 text-sm font-semibold text-crema transition-colors hover:bg-espresso-hover"
+            >
+              <MessageCircle className="size-4" aria-hidden />
+              {d.chat.explainMore}
             </button>
           )}
         </motion.div>

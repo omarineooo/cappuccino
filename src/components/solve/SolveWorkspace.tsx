@@ -2,19 +2,20 @@
 
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, Lock, MessageCircle, Play, RotateCcw, Send, ShieldCheck, TriangleAlert } from "lucide-react";
-import type { JudgeResult, Language, Problem } from "@/lib/types";
+import type { ChatMessage, JudgeResult, Language, Problem } from "@/lib/types";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
 import { useHydrated } from "@/lib/persistent";
 import { services } from "@/lib/services";
+import { backendConfig } from "@/lib/services/config";
 import { diagnose } from "@/lib/diagnosis";
 import { ARABIC_RE, cn, uid } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { ProblemStatement } from "./ProblemStatement";
-import { VerdictPanel, type JudgeState } from "./VerdictPanel";
+import { VerdictPanel, type Explanation, type JudgeState } from "./VerdictPanel";
 import { ChatPanel } from "./ChatPanel";
 import { clearCode, clearVerdict, readCode, readVerdict, writeCode, writeVerdict, type StoredVerdict } from "@/lib/storage/drafts";
 import { LANGUAGES, STARTER } from "./starter";
@@ -41,7 +42,7 @@ export function SolveWorkspace({
   onBlockedAction?: (type: "copy" | "paste" | "cut") => void;
   backHref?: string;
 }) {
-  const { d } = useI18n();
+  const { d, locale } = useI18n();
   const { addSubmission, lockProblem, lockedIds, solvedIds, locks, findProblem } = useApp();
   const placement = mode === "placement";
 
@@ -53,7 +54,13 @@ export function SolveWorkspace({
   const [tab, setTab] = useState<"statement" | "code">("statement");
   const [chatOpen, setChatOpen] = useState(false);
   const [seed, setSeed] = useState<{ id: number; text: string } | null>(null);
+  const [prefill, setPrefill] = useState<{ id: number; messages: ChatMessage[] } | null>(null);
+  const prefillCount = useRef(0);
   const [lastResult, setLastResult] = useState<JudgeResult | undefined>(undefined);
+  /** Barista's short "why it failed", streamed under a failed verdict. */
+  const [explain, setExplain] = useState<Explanation | null>(null);
+  const explainAbort = useRef<AbortController | null>(null);
+  useEffect(() => () => explainAbort.current?.abort(), []);
   /** The verdict of the last run on this problem: a fresh run, or the stored one. */
   const [savedOverride, setSaved] = useState<StoredVerdict | null | undefined>(undefined);
   // Read only once hydrated: the server has no storage, so the first paint shows no verdict.
@@ -120,6 +127,8 @@ export function SolveWorkspace({
     }
     setError(null);
     setTab("code");
+    explainAbort.current?.abort();
+    setExplain(null);
     setJudge({ phase: "running", test: 0, total: judgeMode === "samples" ? problem.samples.length : 1, mode: judgeMode });
     let result: JudgeResult;
     try {
@@ -136,6 +145,7 @@ export function SolveWorkspace({
     const diagnosis = diagnose(result, problem);
     setLastResult(result);
     setJudge({ phase: "done", result, diagnosis, mode: judgeMode });
+    if (!placement && result.verdict !== "accepted" && backendConfig.ai) void explainFailure(code, result);
 
     // Kept for the next visit, and shown there as the last run, never as fresh.
     const record: StoredVerdict = {
@@ -173,6 +183,41 @@ export function SolveWorkspace({
       }
       onJudged?.(result);
     }
+  };
+
+  /** Streams Barista's reason for a failed run. Hints only, never the solution. */
+  const explainFailure = async (code: string, result: JudgeResult) => {
+    const controller = new AbortController();
+    explainAbort.current = controller;
+    setExplain({ text: "", status: "loading" });
+    let text = "";
+    try {
+      for await (const chunk of services.ai.chat(
+        { problem, code, result, locale, mode: "explain", solved: solvedIds.has(problem.id) },
+        [{ id: uid("m"), role: "user", content: d.chat.explainPrompt }],
+        controller.signal,
+      )) {
+        text += chunk;
+        setExplain({ text, status: "loading" });
+      }
+      setExplain({ text, status: "done" });
+    } catch {
+      if (!controller.signal.aborted) setExplain(text ? { text, status: "done" } : null);
+    }
+  };
+
+  /** Opens the chat with Barista's explanation already in it, to ask follow-ups. */
+  const continueExplain = () => {
+    if (!explain?.text) return ask();
+    prefillCount.current += 1;
+    setPrefill({
+      id: prefillCount.current,
+      messages: [
+        { id: uid("m"), role: "user", content: d.chat.explainPrompt },
+        { id: uid("m"), role: "assistant", content: explain.text },
+      ],
+    });
+    setChatOpen(true);
   };
 
   const ask = () => {
@@ -397,11 +442,12 @@ export function SolveWorkspace({
           />
         </div>
 
-        <VerdictPanel state={judge} onAsk={placement ? undefined : ask} lastResult={saved} />
+        <VerdictPanel state={judge} onAsk={placement ? undefined : ask} lastResult={saved} explain={explain} onContinue={placement ? undefined : continueExplain} />
       </section>
 
-      {/* Barista is reachable from anywhere on this page, not only from Discuss. */}
-      {!placement && !chatOpen && <BaristaFab onClick={() => setChatOpen(true)} />}
+      {/* Phones only: on wide screens the editor toolbar has its own Barista button,
+          and a floating one would cover the verdict panel. */}
+      {!placement && !chatOpen && <BaristaFab onClick={() => setChatOpen(true)} className="bottom-[5.25rem] lg:hidden" />}
 
       <LevelUp award={award} onClose={() => setAward(null)} nextHref={backHref ?? "/problems"} />
 
@@ -413,6 +459,8 @@ export function SolveWorkspace({
           code={source}
           result={judge.phase === "done" ? judge.result : lastResult}
           seed={seed}
+          prefill={prefill}
+          solved={solvedIds.has(problem.id)}
         />
       )}
     </div>

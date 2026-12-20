@@ -163,3 +163,16 @@ html[data-hero-pinned] #after-hero {
     filter: none;
   }
 }
+
+/* About: the endless band of topics under the hero */
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.marquee {
+  animation: marquee 32s linear infinite;
+}
+.marquee:hover {
+  animation-play-state: paused;
+}

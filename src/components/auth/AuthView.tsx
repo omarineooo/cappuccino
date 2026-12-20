@@ -29,17 +29,39 @@ export function AuthView() {
   const { setUser } = useApp();
   const [mode, setMode] = useState<Mode>(params.get("mode") === "signup" ? "signup" : "signin");
   const [step, setStep] = useState<Step>("form");
-  const [method, setMethod] = useState<Method>("code");
+  // A password works at any hour; emailed codes depend on the project's mail quota.
+  const [method, setMethod] = useState<Method>("password");
+  /** Social sign-ins the project has switched on: no button for one that would fail. */
+  const [providers, setProviders] = useState<OAuthProvider[]>([]);
+  useEffect(() => {
+    let live = true;
+    services.auth.availableProviders().then((list) => live && setProviders(list));
+    return () => {
+      live = false;
+    };
+  }, []);
   /** Which flow the code screen finishes: a new account, or a passwordless sign-in. */
   const [codeFor, setCodeFor] = useState<"signup" | "signin">("signup");
   const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
-  const [form, setForm] = useState({ name: "", username: "", email: "", password: "", handle: "" });
+  const [form, setForm] = useState({
+    name: "",
+    username: "",
+    email: "",
+    password: "",
+    handle: "",
+  });
   const [errors, setErrors] = useState<Partial<Record<keyof typeof form, string>>>({});
   const [formError, setFormError] = useState<string | null>(params.get("error") === "oauth" ? d.auth.errOAuth : null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [cf, setCf] = useState<{ state: "idle" | "checking" | "done" | "notfound"; rating: number | null }>({ state: "idle", rating: null });
-  const [uname, setUname] = useState<{ state: "idle" | "checking" | "free" | "taken"; value: string }>({ state: "idle", value: "" });
+  const [cf, setCf] = useState<{
+    state: "idle" | "checking" | "done" | "notfound";
+    rating: number | null;
+  }>({ state: "idle", rating: null });
+  const [uname, setUname] = useState<{
+    state: "idle" | "checking" | "free" | "taken";
+    value: string;
+  }>({ state: "idle", value: "" });
   const [pendingEmail, setPendingEmail] = useState("");
   const [code, setCode] = useState("");
   const [resendIn, setResendIn] = useState(0);
@@ -78,6 +100,8 @@ export function AuthView() {
         return d.auth.errCode;
       case "rate_limited":
         return d.auth.errRateLimited;
+      case "email_limit":
+        return d.auth.errEmailLimit;
       case "weak_password":
         return d.auth.errWeakPassword;
       case "not_configured":
@@ -299,10 +323,21 @@ export function AuthView() {
                     setFormError(null);
                     setNotice(null);
                   }}
-                  className={cn("relative z-10 h-10 rounded-full text-sm font-semibold transition-colors", mode === t.id ? "text-crema" : "text-muted hover:text-espresso")}
+                  className={cn(
+                    "relative z-10 h-10 rounded-full text-sm font-semibold transition-colors",
+                    mode === t.id ? "text-crema" : "text-muted hover:text-espresso",
+                  )}
                 >
                   {mode === t.id && (
-                    <motion.span layoutId="auth-tab" className="absolute inset-0 -z-10 rounded-full bg-espresso" transition={{ type: "spring", stiffness: 400, damping: 34 }} />
+                    <motion.span
+                      layoutId="auth-tab"
+                      className="absolute inset-0 -z-10 rounded-full bg-espresso"
+                      transition={{
+                        type: "spring",
+                        stiffness: 400,
+                        damping: 34,
+                      }}
+                    />
                   )}
                   {t.label}
                 </button>
@@ -328,7 +363,10 @@ export function AuthView() {
               <p className="flex items-start gap-2 rounded-2xl bg-crema-2 px-4 py-3 text-sm">
                 <MailCheck className="mt-0.5 size-4 shrink-0 text-mocha" aria-hidden />
                 <span>
-                  {d.auth.codeDesc} <bdi className="font-semibold" dir="ltr">{pendingEmail}</bdi>
+                  {d.auth.codeDesc}{" "}
+                  <bdi className="font-semibold" dir="ltr">
+                    {pendingEmail}
+                  </bdi>
                 </span>
               </p>
 
@@ -380,27 +418,31 @@ export function AuthView() {
             </form>
           ) : (
             <form onSubmit={submit} noValidate className="mt-8 space-y-4">
-              <div className="grid gap-2 sm:grid-cols-2">
-                {(["google", "github"] as const).map((p) => (
-                  <motion.button
-                    key={p}
-                    type="button"
-                    onClick={() => oauth(p)}
-                    disabled={!!oauthBusy}
-                    whileHover={{ y: -2 }}
-                    whileTap={{ scale: 0.97 }}
-                    className="inline-flex h-12 items-center justify-center gap-2.5 rounded-full border border-espresso/12 bg-white/60 px-4 text-sm font-semibold text-espresso transition-colors hover:border-espresso/25 hover:bg-white disabled:opacity-60"
-                  >
-                    {oauthBusy === p ? <Loader2 className="size-4 animate-spin" aria-hidden /> : p === "google" ? <GoogleMark /> : <GithubMark />}
-                    {p === "google" ? d.auth.withGoogle : d.auth.withGithub}
-                  </motion.button>
-                ))}
-              </div>
-              <div className="flex items-center gap-3 py-1 text-xs font-medium text-muted" aria-hidden>
-                <span className="h-px flex-1 bg-espresso/10" />
-                {d.auth.or}
-                <span className="h-px flex-1 bg-espresso/10" />
-              </div>
+              {providers.length > 0 && (
+                <>
+                  <div className={cn("grid gap-2", providers.length > 1 && "sm:grid-cols-2")}>
+                    {providers.map((p) => (
+                      <motion.button
+                        key={p}
+                        type="button"
+                        onClick={() => oauth(p)}
+                        disabled={!!oauthBusy}
+                        whileHover={{ y: -2 }}
+                        whileTap={{ scale: 0.97 }}
+                        className="inline-flex h-12 items-center justify-center gap-2.5 rounded-full border border-espresso/12 bg-white/60 px-4 text-sm font-semibold text-espresso transition-colors hover:border-espresso/25 hover:bg-white disabled:opacity-60"
+                      >
+                        {oauthBusy === p ? <Loader2 className="size-4 animate-spin" aria-hidden /> : p === "google" ? <GoogleMark /> : <GithubMark />}
+                        {p === "google" ? d.auth.withGoogle : d.auth.withGithub}
+                      </motion.button>
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-3 py-1 text-xs font-medium text-muted" aria-hidden>
+                    <span className="h-px flex-1 bg-espresso/10" />
+                    {d.auth.or}
+                    <span className="h-px flex-1 bg-espresso/10" />
+                  </div>
+                </>
+              )}
 
               {mode === "signin" && (
                 <div className="flex gap-1 rounded-full bg-crema-2 p-1 text-sm" role="radiogroup" aria-label={d.auth.signInTab}>
@@ -421,7 +463,15 @@ export function AuthView() {
                       )}
                     >
                       {method === m && (
-                        <motion.span layoutId="auth-method" className="absolute inset-0 rounded-full bg-crema shadow-[var(--shadow-soft)]" transition={{ type: "spring", stiffness: 420, damping: 34 }} />
+                        <motion.span
+                          layoutId="auth-method"
+                          className="absolute inset-0 rounded-full bg-crema shadow-[var(--shadow-soft)]"
+                          transition={{
+                            type: "spring",
+                            stiffness: 420,
+                            damping: 34,
+                          }}
+                        />
                       )}
                       <span className="relative">{m === "code" ? d.auth.methodCode : d.auth.methodPassword}</span>
                     </button>
@@ -478,7 +528,16 @@ export function AuthView() {
                   </motion.div>
                 )}
               </AnimatePresence>
-              <Field label={d.auth.email} type="email" autoComplete="email" inputMode="email" dir="ltr" value={form.email} onChange={set("email")} error={errors.email} />
+              <Field
+                label={d.auth.email}
+                type="email"
+                autoComplete="email"
+                inputMode="email"
+                dir="ltr"
+                value={form.email}
+                onChange={set("email")}
+                error={errors.email}
+              />
               {mode === "signin" && method === "code" ? (
                 <p className="text-sm text-muted">{d.auth.codeHelp}</p>
               ) : (

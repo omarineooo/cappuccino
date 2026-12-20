@@ -58,6 +58,8 @@ export interface AuthService {
   sendSignInCode(email: string): Promise<{ demoCode?: string }>;
   /** Signs in with the code from sendSignInCode. */
   verifySignInCode(email: string, code: string): Promise<UserProfile>;
+  /** The social sign-ins switched on for this project (Google, GitHub). */
+  availableProviders(): Promise<OAuthProvider[]>;
   /** Leaves for the provider's consent page; the browser returns to /auth/callback. */
   signInWithProvider(provider: OAuthProvider, next?: string): Promise<void>;
   /** False when the username is taken or does not fit the rules. */
@@ -163,7 +165,17 @@ export interface AiService {
   generateProblem(req: GenerateRequest, onStage?: (stage: number) => void): Promise<Problem>;
   /** Streams an answer token by token. */
   chat(
-    context: { problem?: Problem; code?: string; result?: JudgeResult; locale: "en" | "ar" },
+    context: {
+      problem?: Problem;
+      code?: string;
+      result?: JudgeResult;
+      locale: "en" | "ar";
+      /** "explain": one short answer to why the last run failed. */
+      mode?: "chat" | "explain";
+      /** Solved problems may get a full solution; unsolved ones only hints. */
+      solved?: boolean;
+    },
     history: ChatMessage[],
+    signal?: AbortSignal,
   ): AsyncGenerator<string>;
 }

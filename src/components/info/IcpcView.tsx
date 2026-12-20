@@ -1,13 +1,149 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { animate, motion, useReducedMotion } from "motion/react";
+import Image from "next/image";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { animate, motion, useReducedMotion, useScroll, useTransform } from "motion/react";
 import { ArrowUpRight, Minus, Plus } from "lucide-react";
 import { ButtonLink } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
 
 const ease = [0.22, 1, 0.36, 1] as const;
+
+/** Photos from Wikimedia Commons. Their licences ask for the author and licence next to them. */
+const HERO = {
+  src: "/icpc/hero.webp",
+  credit: "Eraevsky, CC BY-SA 4.0",
+  href: "https://commons.wikimedia.org/wiki/File:%D0%9A%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%D0%B0_%D0%9C%D0%93%D0%A3_-_%D1%87%D0%B5%D0%BC%D0%BF%D0%B8%D0%BE%D0%BD%D1%8B_ICPC_2019_%D0%B8_2018.jpg",
+};
+const GALLERY = [
+  { src: "/icpc/ntu.webp", w: 1100, h: 785, credit: "Jillian Murphy / ICPCNews, CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:2010-02-05_contestants_from_the_National_Taiwan_University_at_International_Collegiate_Programming_Contest.jpg" },
+  { src: "/icpc/prague.webp", w: 1100, h: 733, credit: "ICPCNews, CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:2004_ACM-ICPC_World_Finals_in_Prague_-_contestants_including_Matei_Zaharia.jpg" },
+  { src: "/icpc/medals.webp", w: 1100, h: 825, credit: "ICPCNews, CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:ICPC_World_Champions_2001.jpg" },
+  { src: "/icpc/champs.webp", w: 1400, h: 933, credit: "David Hill, CC BY 2.0", href: "https://commons.wikimedia.org/wiki/File:ICPC_World_Champions_2004.jpg" },
+] as const;
+
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
+function Strip({ pinned, trackRef }: { pinned: boolean; trackRef?: React.Ref<HTMLDivElement> }) {
+  const { d } = useI18n();
+  return (
+    <div ref={trackRef} className={cn("flex gap-5 px-5 sm:px-8", pinned ? "w-max" : "snap-x snap-mandatory overflow-x-auto pb-4 [scrollbar-width:none]")}>
+      {GALLERY.map((photo, i) => (
+        <figure
+          key={photo.src}
+          className={cn("group relative shrink-0 snap-start", pinned ? "w-[min(46vw,760px,calc((100vh-25rem)*4/3))]" : "w-[84vw] max-w-[520px]")}
+        >
+          <div className="relative aspect-[4/3] overflow-hidden rounded-[28px] bg-night-2">
+            <Image
+              src={photo.src}
+              alt=""
+              fill
+              sizes="(min-width: 768px) 46vw, 84vw"
+              className="portrait object-cover transition-[filter,transform] duration-700 ease-out group-hover:scale-[1.04]"
+            />
+            <span className="absolute start-4 top-4 rounded-full bg-night/70 px-3 py-1 font-mono text-xs text-crema backdrop-blur" dir="ltr">
+              {String(i + 1).padStart(2, "0")} / {String(GALLERY.length).padStart(2, "0")}
+            </span>
+          </div>
+          <figcaption className="mt-4 max-w-[46ch]">
+            <span className="block text-lg font-semibold text-crema">{d.icpc.gallery[i]}</span>
+            <a href={photo.href} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs text-crema/45 transition-colors hover:text-caramel" dir="ltr">
+              {photo.credit}
+            </a>
+          </figcaption>
+        </figure>
+      ))}
+    </div>
+  );
+}
+
+function GalleryHeading({ hint }: { hint: boolean }) {
+  const { d } = useI18n();
+  return (
+    <div className="mx-auto flex max-w-7xl items-end justify-between gap-6 px-5 sm:px-8">
+      <div>
+        <h2 id="gallery-title" className="display text-4xl text-crema sm:text-5xl">
+          {d.icpc.galleryTitle}
+        </h2>
+        <p className="mt-3 text-crema/60">{d.icpc.galleryDesc}</p>
+      </div>
+      {hint && (
+        <span className="shrink-0 pb-1 text-sm whitespace-nowrap text-crema/45 md:hidden" aria-hidden>
+          {d.icpc.galleryHint} ↔
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The photos slide sideways while the page scrolls down: the section pins to
+ * the screen for as long as the strip needs. Phones and reduced motion get a
+ * plain swipeable row instead.
+ */
+function Gallery() {
+  const reduced = useReducedMotion();
+  const [pinned, setPinned] = useState(false);
+
+  useIsoLayoutEffect(() => {
+    const query = window.matchMedia("(min-width: 768px)");
+    const decide = () => setPinned(query.matches && !reduced);
+    decide();
+    query.addEventListener("change", decide);
+    return () => query.removeEventListener("change", decide);
+  }, [reduced]);
+
+  if (pinned) return <PinnedGallery />;
+  return (
+    <section className="bg-night py-24" aria-labelledby="gallery-title">
+      <GalleryHeading hint />
+      <div className="mt-10">
+        <Strip pinned={false} />
+      </div>
+    </section>
+  );
+}
+
+function PinnedGallery() {
+  const { dir } = useI18n();
+  const outer = useRef<HTMLElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  const [distance, setDistance] = useState(0);
+
+  // Measured once on screen, and again whenever the strip resizes.
+  useIsoLayoutEffect(() => {
+    const el = track.current;
+    if (!el) return;
+    const measure = () => setDistance(Math.max(0, el.scrollWidth - window.innerWidth));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
+
+  const { scrollYProgress } = useScroll({ target: outer, offset: ["start start", "end end"] });
+  const x = useTransform(scrollYProgress, [0, 1], [0, (dir === "rtl" ? 1 : -1) * distance]);
+
+  // Tall enough that one screen of scrolling moves the strip one screen sideways.
+  return (
+    <section ref={outer} className="relative bg-night" style={{ height: `calc(100vh + ${distance}px)` }} aria-labelledby="gallery-title">
+      <div className="sticky top-0 flex h-screen flex-col justify-center gap-8 overflow-hidden pt-20 pb-8">
+        <GalleryHeading hint={false} />
+        <motion.div style={{ x }}>
+          <Strip pinned trackRef={track} />
+        </motion.div>
+        <div className="mx-auto h-px w-full max-w-7xl px-5 sm:px-8" aria-hidden>
+          <motion.div className="h-px origin-[0%_50%] bg-caramel rtl:origin-[100%_50%]" style={{ scaleX: scrollYProgress }} />
+        </div>
+      </div>
+    </section>
+  );
+}
 
 /** A contest clock that runs down from 5:00:00 once, fast, then settles. */
 function ContestClock() {
@@ -152,11 +288,20 @@ function Reveal({ children, className, delay = 0, as = "div" }: { children: Reac
 export function IcpcView() {
   const { d } = useI18n();
   const reduced = useReducedMotion();
+  const hero = useRef<HTMLElement>(null);
+  const { scrollYProgress: heroProgress } = useScroll({ target: hero, offset: ["start start", "end start"] });
+  const photoY = useTransform(heroProgress, [0, 1], ["0%", "18%"]);
+  const photoScale = useTransform(heroProgress, [0, 1], [1.08, 1.2]);
   const verdictTone = ["text-ok-dark", "text-bad-dark", "text-warn-dark", "text-bad-dark", "text-info-dark"];
 
   return (
     <>
-      <section className="grain relative overflow-hidden bg-night pb-20 pt-36 text-crema sm:pt-44">
+      <section ref={hero} className="grain relative isolate overflow-hidden bg-night pb-20 pt-36 text-crema sm:pt-44">
+        {/* The real World Finals hall behind the clock, slowly drifting on scroll. */}
+        <motion.div className="absolute inset-0 -z-10" style={reduced ? undefined : { y: photoY, scale: photoScale }} aria-hidden>
+          <Image src={HERO.src} alt="" fill priority sizes="100vw" className="object-cover opacity-55 [filter:grayscale(1)_sepia(0.5)_contrast(1.1)]" />
+        </motion.div>
+        <div className="absolute inset-0 -z-10 bg-gradient-to-b from-night/70 via-night/80 to-night" aria-hidden />
         <div className="relative mx-auto max-w-7xl px-5 sm:px-8">
           {/* The clock reads left to right; the flex row puts it at the start edge in Arabic too. */}
           <div className="flex">
@@ -204,9 +349,14 @@ export function IcpcView() {
               </motion.li>
             ))}
           </ul>
+          <a href={HERO.href} target="_blank" rel="noreferrer" className="mt-6 inline-block text-xs text-crema/40 transition-colors hover:text-caramel">
+            {d.icpc.heroCredit} · <span dir="ltr">{HERO.credit}</span>
+          </a>
         </div>
       </section>
       <div id="hero-end" aria-hidden />
+
+      <Gallery />
 
       <section className="bg-crema py-24" aria-labelledby="scoring-title">
         <div className="mx-auto grid max-w-7xl gap-12 px-5 sm:px-8 lg:grid-cols-[1fr_1.15fr] lg:items-start">

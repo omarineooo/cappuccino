@@ -19,7 +19,7 @@ export const liveAi: AiService = {
     return mockAi.generateProblem(req, onStage);
   },
 
-  async *chat(context, history) {
+  async *chat(context, history, signal) {
     const response = await fetch("/api/ai/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -38,8 +38,11 @@ export const liveAi: AiService = {
         code: context.code ?? null,
         result: context.result ?? null,
         locale: context.locale,
+        mode: context.mode ?? "chat",
+        solved: Boolean(context.solved),
         messages: history.map((message) => ({ role: message.role, content: message.content })),
       }),
+      signal,
     });
 
     if (!response.ok) {
