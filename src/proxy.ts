@@ -21,6 +21,17 @@ function asksForSegment(request: NextRequest): boolean {
   return request.headers.get("rsc") === "1" || request.headers.get("next-router-prefetch") !== null;
 }
 
+/** The sign-in page, which brings the student back to this page afterwards. */
+function toSignIn(request: NextRequest) {
+  const redirect = request.nextUrl.clone();
+  redirect.pathname = "/auth";
+  redirect.search = "";
+  redirect.searchParams.set("next", request.nextUrl.pathname);
+  const away = NextResponse.redirect(redirect);
+  away.headers.set("cache-control", "private, no-store");
+  return away;
+}
+
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
@@ -29,7 +40,15 @@ export async function proxy(request: NextRequest) {
   // The document request that loaded the app already passed the check below, and a
   // page holds no private data (RLS and the API routes guard it), so a segment
   // request skips it. This is the call that made every navigation wait on Supabase.
-  if (asksForSegment(request)) return NextResponse.next();
+  const { pathname } = request.nextUrl;
+  const needsAuth = PROTECTED.some((route) => pathname === route || pathname.startsWith(`${route}/`));
+  if (asksForSegment(request)) {
+    // Still no way in without any session at all: a link click from the landing
+    // page to /problems used to open it signed out. Reading the cookie names costs
+    // nothing; a forged cookie gets past here but not past the API routes.
+    if (needsAuth && !hasSessionCookie(request.cookies.getAll())) return toSignIn(request);
+    return NextResponse.next();
+  }
 
   let response = NextResponse.next({ request });
 
@@ -75,14 +94,8 @@ export async function proxy(request: NextRequest) {
     return response;
   }
 
-  const { pathname } = request.nextUrl;
-  const needsAuth = PROTECTED.some((route) => pathname === route || pathname.startsWith(`${route}/`));
-
   if (!signedIn && needsAuth) {
-    const redirect = request.nextUrl.clone();
-    redirect.pathname = "/auth";
-    redirect.search = "";
-    const away = NextResponse.redirect(redirect);
+    const away = toSignIn(request);
     // Keep whatever the session check changed (e.g. cleared an expired cookie).
     response.cookies.getAll().forEach((cookie) => away.cookies.set(cookie));
     away.headers.set("cache-control", "private, no-store");

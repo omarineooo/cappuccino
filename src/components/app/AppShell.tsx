@@ -10,6 +10,7 @@ import { ButtonLink } from "@/components/ui/Button";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
 import { services } from "@/lib/services";
+import { RequireUser } from "@/components/auth/RequireUser";
 import { cn } from "@/lib/utils";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -114,7 +115,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </header>
 
       <main id="main" className="flex-1 pb-24 lg:pb-0">
-        {children}
+        <RequireUser>{children}</RequireUser>
       </main>
 
       {/* Mobile tab bar */}

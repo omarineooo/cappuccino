@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { safeNext } from "@/lib/server/safe-next";
 import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ArrowLeft, Loader2, MailCheck } from "lucide-react";
@@ -157,7 +158,9 @@ export function AuthView() {
 
   const finish = (user: Awaited<ReturnType<typeof services.auth.signIn>>, rating: number | null) => {
     setUser({ ...user, cfRating: rating ?? user.cfRating });
-    router.push(user.level == null ? "/placement" : "/dashboard");
+    // A new student takes the placement test first; anyone else goes back to the page
+    // the login wall stopped them at.
+    router.push(user.level == null ? "/placement" : safeNext(params.get("next")));
   };
 
   const submit = async (e: React.FormEvent) => {
@@ -285,7 +288,7 @@ export function AuthView() {
     setFormError(null);
     setOauthBusy(provider);
     try {
-      await services.auth.signInWithProvider(provider);
+      await services.auth.signInWithProvider(provider, safeNext(params.get("next")));
       // The browser is on its way to the provider; keep the spinner until it leaves.
     } catch (error) {
       setFormError(messageFor(error));

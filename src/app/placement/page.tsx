@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { PlacementView } from "@/components/placement/PlacementView";
+import { RequireUser } from "@/components/auth/RequireUser";
 
 export const metadata: Metadata = {
   title: "Placement test",
@@ -7,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function PlacementPage() {
-  return <PlacementView />;
+  return (
+    <RequireUser>
+      <PlacementView />
+    </RequireUser>
+  );
 }
