@@ -12,13 +12,19 @@ export { mapProblemRow };
  * and their session are enough: no service role and no secret ever reaches this file.
  *
  * The list query asks for the columns the list page draws and leaves the long
- * ones (statement, steps) to get(id), so 1,500 rows never travel as documents.
+ * statement to get(id), so 1,500 rows never travel as documents. `steps` travels
+ * on neither: hints are served one at a time by POST /api/ai.
  */
 
 /** Everything the list page needs; statement and steps stay out of it. */
 const LIST_COLUMNS =
   "id, source, title, rating, tags, time_limit_sec, memory_limit_mb, input_format, output_format, samples, note, origin, created_at";
-const FULL_COLUMNS = `id, source, title, rating, tags, time_limit_sec, memory_limit_mb, statement, input_format, output_format, samples, note, steps, origin, created_at`;
+/**
+ * Everything except `steps`: the hints are read only through POST /api/ai, which
+ * counts the level first. The column is revoked for signed-in students in
+ * supabase/schema.sql, so asking for it here would fail the whole query.
+ */
+const FULL_COLUMNS = `id, source, title, rating, tags, time_limit_sec, memory_limit_mb, statement, input_format, output_format, samples, note, origin, created_at`;
 
 const DEFAULT_LIMIT = 60;
 

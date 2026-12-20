@@ -15,7 +15,8 @@ export interface ProblemRow {
   output_format: string | null;
   samples: unknown;
   note: string | null;
-  steps: unknown;
+  /** Absent from list() rows, and from get() since the column was revoked. */
+  steps?: unknown;
   origin: unknown;
   created_at: string | null;
 }

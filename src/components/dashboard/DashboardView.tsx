@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo } from "react";
-import { animate, motion, useMotionValue, useTransform } from "motion/react";
+import { animate, m, useMotionValue, useTransform } from "motion/react";
 import { ArrowUpRight, Flame } from "lucide-react";
 import { PROBLEMS } from "@/lib/data/problems";
 import { useI18n } from "@/lib/i18n/I18nProvider";
@@ -22,7 +22,7 @@ function CountUp({ to }: { to: number }) {
     const c = animate(mv, to, { duration: 1.2, ease: [0.22, 1, 0.36, 1] });
     return () => c.stop();
   }, [to, mv]);
-  return <motion.span>{text}</motion.span>;
+  return <m.span>{text}</m.span>;
 }
 
 const fade = (i: number) => ({
@@ -57,14 +57,14 @@ export function DashboardView() {
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 md:py-12">
-      <motion.h1 {...fade(0)} className="display text-[clamp(2.2rem,5vw,3.6rem)]">
+      <m.h1 {...fade(0)} className="display text-[clamp(2.2rem,5vw,3.6rem)]">
         {d.dashboard.hello}
         {user?.name ? `${locale === "ar" ? "،" : ","} ${user.name}` : ""}
-      </motion.h1>
+      </m.h1>
 
       <div className="mt-8 grid gap-4 md:grid-cols-12">
         {/* Level */}
-        <motion.section {...fade(1)} className="grain relative overflow-hidden rounded-[24px] bg-night p-6 text-crema md:col-span-6 md:p-8 lg:col-span-5">
+        <m.section {...fade(1)} className="grain relative overflow-hidden rounded-[24px] bg-night p-6 text-crema md:col-span-6 md:p-8 lg:col-span-5">
           <p className="text-sm font-semibold text-caramel">{d.dashboard.level}</p>
           {level != null && rank ? (
             <>
@@ -75,7 +75,7 @@ export function DashboardView() {
                 {d.ranks[rank.key]}
               </p>
               <div className="mt-6 h-2 overflow-hidden rounded-full bg-crema/10">
-                <motion.div
+                <m.div
                   className="h-full rounded-full bg-caramel"
                   initial={{ width: 0 }}
                   animate={{ width: `${Math.max(4, Math.min(100, ((level - 800) / 1200) * 100))}%` }}
@@ -91,10 +91,10 @@ export function DashboardView() {
               </ButtonLink>
             </>
           )}
-        </motion.section>
+        </m.section>
 
         {/* Today's cup */}
-        <motion.section {...fade(2)} className="flex items-center gap-5 rounded-[24px] bg-crema-2 p-6 md:col-span-6 md:p-8 lg:col-span-4">
+        <m.section {...fade(2)} className="flex items-center gap-5 rounded-[24px] bg-crema-2 p-6 md:col-span-6 md:p-8 lg:col-span-4">
           <TodaysCup filled={todaySolved} className="h-28 w-auto shrink-0 md:h-32" />
           <div>
             <p className="font-semibold">{d.progress.todaysCup}</p>
@@ -105,10 +105,10 @@ export function DashboardView() {
               <span className="font-medium text-muted">{d.nav.streak}</span>
             </p>
           </div>
-        </motion.section>
+        </m.section>
 
         {/* Stats */}
-        <motion.section {...fade(3)} className="grid grid-cols-3 gap-2 rounded-[24px] bg-white p-4 md:col-span-12 md:p-6 lg:col-span-3 lg:grid-cols-1">
+        <m.section {...fade(3)} className="grid grid-cols-3 gap-2 rounded-[24px] bg-white p-4 md:col-span-12 md:p-6 lg:col-span-3 lg:grid-cols-1">
           {[
             { label: d.dashboard.solved, value: solvedIds.size },
             { label: d.dashboard.attempts, value: attempts },
@@ -122,14 +122,14 @@ export function DashboardView() {
               </p>
             </div>
           ))}
-        </motion.section>
+        </m.section>
 
-        <motion.div {...fade(4)} className="empty:hidden md:col-span-12">
+        <m.div {...fade(4)} className="empty:hidden md:col-span-12">
           <PathCard />
-        </motion.div>
+        </m.div>
 
         {/* Next problems */}
-        <motion.section {...fade(4)} className="rounded-[24px] bg-white p-6 md:col-span-7 md:p-8">
+        <m.section {...fade(4)} className="rounded-[24px] bg-white p-6 md:col-span-7 md:p-8">
           <div className="flex items-end justify-between gap-3">
             <div>
               <h2 className="text-xl font-bold">{d.dashboard.next}</h2>
@@ -158,10 +158,10 @@ export function DashboardView() {
               </li>
             ))}
           </ul>
-        </motion.section>
+        </m.section>
 
         {/* Skill map */}
-        <motion.section {...fade(5)} className="rounded-[24px] bg-white p-6 md:col-span-5 md:p-8">
+        <m.section {...fade(5)} className="rounded-[24px] bg-white p-6 md:col-span-5 md:p-8">
           <h2 className="text-xl font-bold">{d.progress.skillMap}</h2>
           <div className="px-8 py-4">
             <SkillRadar skills={skills.slice(0, 8)} />
@@ -177,10 +177,10 @@ export function DashboardView() {
               </ButtonLink>
             </div>
           )}
-        </motion.section>
+        </m.section>
 
         {/* Recent */}
-        <motion.section {...fade(6)} className="rounded-[24px] bg-white p-6 md:col-span-12 md:p-8">
+        <m.section {...fade(6)} className="rounded-[24px] bg-white p-6 md:col-span-12 md:p-8">
           <div className="flex items-center justify-between">
             <h2 className="text-xl font-bold">{d.dashboard.recent}</h2>
             <Link href="/history" className="text-sm font-semibold text-mocha hover:text-espresso">
@@ -206,7 +206,7 @@ export function DashboardView() {
               ))}
             </ul>
           )}
-        </motion.section>
+        </m.section>
       </div>
     </div>
   );

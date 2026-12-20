@@ -3,17 +3,24 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { Check, Lock } from "lucide-react";
 import type { TopicId } from "@/lib/types";
 import { TOPICS } from "@/lib/data/topics";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
 import { services } from "@/lib/services";
+import { createQueryCache } from "@/lib/query-cache";
 import { cn, rankFor } from "@/lib/utils";
 import { Button } from "@/components/ui/Button";
 import { BrewingCup } from "@/components/widgets/BrewingCup";
 import { TimeAgo } from "@/components/ui/TimeAgo";
+
+/**
+ * The server's suggestion for this student, kept for five minutes: coming back to
+ * the Barista page should not ask the plan endpoint again.
+ */
+const planCache = createQueryCache<{ topic: TopicId; rating: number } | null>(5 * 60_000, 8);
 
 export function BaristaView() {
   const { d, dir } = useI18n();
@@ -36,8 +43,18 @@ export function BaristaView() {
   useEffect(() => {
     if (!userId) return;
     let live = true;
+    const key = `plan:${userId}`;
+    const hit = planCache.get(key);
+    if (hit !== undefined) {
+      setNext(hit);
+      return;
+    }
     services.ai.plan().then(
-      (plan) => live && setNext(plan?.next ?? null),
+      (plan) => {
+        const suggestion = plan?.next ?? null;
+        planCache.set(key, suggestion);
+        if (live) setNext(suggestion);
+      },
       () => {}, // only a suggestion: the page works without it
     );
     return () => {
@@ -129,7 +146,7 @@ export function BaristaView() {
 
           <AnimatePresence>
             {brewing && (
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
@@ -155,7 +172,7 @@ export function BaristaView() {
                     ))}
                   </ol>
                 </div>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </section>
@@ -175,7 +192,7 @@ export function BaristaView() {
             <ul className="mt-5 space-y-2">
               <AnimatePresence initial={false}>
                 {brewed.map((p) => (
-                  <motion.li
+                  <m.li
                     key={p.id}
                     layout
                     initial={{ opacity: 0, y: -20, scale: 0.96 }}
@@ -206,7 +223,7 @@ export function BaristaView() {
                         <span className="rounded-full bg-espresso px-3 py-1 text-xs font-semibold text-crema">{d.barista.open}</span>
                       </span>
                     </Link>
-                  </motion.li>
+                  </m.li>
                 ))}
               </AnimatePresence>
             </ul>

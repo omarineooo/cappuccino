@@ -25,6 +25,42 @@ function requireClient() {
   return sb;
 }
 
+/**
+ * Which sign-in providers this Supabase project has switched on.
+ *
+ * The project's own settings endpoint answers this, and the anon key is the only
+ * key a browser may hold. A provider that is off must never be offered: pressing
+ * its button would leave the page for a raw JSON error from Supabase.
+ *
+ * Returns null when the answer could not be read (no keys, offline, an older
+ * server): callers keep every button as it is, exactly as before this existed.
+ */
+export async function enabledProviders(): Promise<Set<OAuthProvider> | null> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  if (!url || !key) return null;
+
+  try {
+    const response = await fetch(`${url}/auth/v1/settings`, {
+      headers: { apikey: key, authorization: `Bearer ${key}` },
+      // One answer per page load is enough, and a stale list is harmless: the
+      // provider still refuses a sign-in it has switched off.
+      cache: "no-store",
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { external?: Record<string, unknown> } | null;
+    const external = data?.external;
+    if (!external) return null;
+
+    const on = new Set<OAuthProvider>();
+    if (external.google === true) on.add("google");
+    if (external.github === true) on.add("github");
+    return on;
+  } catch {
+    return null;
+  }
+}
+
 type SupaError = { message?: string; code?: string; status?: number } | null;
 
 function mapAuthError(error: SupaError): AuthError {

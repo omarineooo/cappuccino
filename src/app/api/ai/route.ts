@@ -252,8 +252,6 @@ async function plan(userId: string) {
 }
 
 export async function POST(request: Request) {
-  if (!aiConfigured()) return jsonError(503, "unavailable", "This service is not available right now.");
-
   const account = await requireUser(request);
   if (account instanceof Response) return account;
   const user = { id: account.id, address: ipKey(clientIp(request.headers)) };
@@ -261,6 +259,11 @@ export async function POST(request: Request) {
   const read = await readJson(request, MAX_BODY_BYTES);
   if (!read.ok) return jsonError(read.status, read.status === 413 ? "too_large" : "bad_request", read.message);
   const body = asObject(read.value);
+
+  // Chat, brewing and the plan need a model. A hint does not: the steps are stored
+  // with the problem, and the database no longer lets a browser select them, so this
+  // route is the only way to open one. It still needs an account (above).
+  if (!aiConfigured() && body.action !== "hint") return jsonError(503, "unavailable", "This service is not available right now.");
   const stream = (run: (send: (event: AiStreamEvent) => void) => Promise<void>) => eventStream((send) => run(send).catch(explain));
 
   /** At most two open answers per user, so nobody holds every provider connection. */

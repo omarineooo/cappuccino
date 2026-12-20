@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import { BookOpen, Compass, Flame, History, LayoutDashboard, LogOut, Sparkles } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 import { LocaleToggle } from "@/components/ui/LocaleToggle";
@@ -50,7 +50,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 )}
               >
                 {isActive(href) && (
-                  <motion.span
+                  <m.span
                     layoutId="nav-pill"
                     className="absolute inset-0 -z-0 rounded-full bg-espresso"
                     transition={{ type: "spring", stiffness: 380, damping: 32 }}

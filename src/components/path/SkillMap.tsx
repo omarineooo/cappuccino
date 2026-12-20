@@ -1,7 +1,7 @@
 "use client";
 
 import { useId } from "react";
-import { motion } from "motion/react";
+import { m } from "motion/react";
 import type { SkillState, SkillView } from "@/lib/path";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { cn } from "@/lib/utils";
@@ -30,7 +30,7 @@ function Cup({ state }: { state: SkillState }) {
       </defs>
       {state === "strong" &&
         [44, 58, 72].map((x, i) => (
-          <motion.path
+          <m.path
             key={x}
             d={`M${x} 30c-6-6 6-9 0-17`}
             stroke="#b98a65"
@@ -43,7 +43,7 @@ function Cup({ state }: { state: SkillState }) {
         ))}
       <path d={CUP} fill="#f5efe6" />
       <g clipPath={`url(#${clip})`}>
-        <motion.rect x={20} width={72} fill={LIQUID[state]} initial={{ y: 88, height: 0 }} animate={{ y: 88 - h, height: h }} transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }} />
+        <m.rect x={20} width={72} fill={LIQUID[state]} initial={{ y: 88, height: 0 }} animate={{ y: 88 - h, height: h }} transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }} />
       </g>
       <path d={CUP} fill="none" stroke="#35251f" strokeWidth={5} strokeLinejoin="round" strokeDasharray={state === "new" ? "7 7" : undefined} />
       <path d="M88 46c14 0 14 22-4 22" fill="none" stroke="#35251f" strokeWidth={5} strokeLinecap="round" />

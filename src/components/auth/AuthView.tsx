@@ -13,6 +13,7 @@ import { BrewingCup } from "@/components/widgets/BrewingCup";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
 import { AuthError, services, type OAuthProvider } from "@/lib/services";
+import { enabledProviders } from "@/lib/services/supabase/auth";
 import { isValidUsername, normalizeUsername } from "@/lib/username";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +38,8 @@ export function AuthView() {
   /** Which flow the code screen finishes: a new account, or a passwordless sign-in. */
   const [codeFor, setCodeFor] = useState<"signup" | "signin">("signup");
   const [oauthBusy, setOauthBusy] = useState<OAuthProvider | null>(null);
+  /** Providers this project has switched on. Null until the settings answer arrives. */
+  const [providers, setProviders] = useState<Set<OAuthProvider> | null>(null);
   const [form, setForm] = useState({ name: "", username: "", email: "", password: "", handle: "" });
   const [errors, setErrors] = useState<Partial<Record<keyof typeof form, string>>>({});
   const [formError, setFormError] = useState<string | null>(params.get("error") === "oauth" ? d.auth.errOAuth : null);
@@ -54,6 +57,22 @@ export function AuthView() {
     const timer = setTimeout(() => setResendIn((n) => n - 1), 1000);
     return () => clearTimeout(timer);
   }, [resendIn]);
+
+  // Once per page load: a provider that is switched off must not be offered.
+  useEffect(() => {
+    let live = true;
+    enabledProviders().then(
+      (on) => {
+        if (live) setProviders(on);
+      },
+      () => {
+        // No answer: leave every button as it is.
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => {
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -387,20 +406,28 @@ export function AuthView() {
           ) : (
             <form onSubmit={submit} noValidate className="mt-8 space-y-4">
               <div className="grid gap-2 sm:grid-cols-2">
-                {(["google", "github"] as const).map((p) => (
-                  <motion.button
-                    key={p}
-                    type="button"
-                    onClick={() => oauth(p)}
-                    disabled={!!oauthBusy}
-                    whileHover={{ y: -2 }}
-                    whileTap={{ scale: 0.97 }}
-                    className="inline-flex h-12 items-center justify-center gap-2.5 rounded-full border border-espresso/12 bg-white/60 px-4 text-sm font-semibold text-espresso transition-colors hover:border-espresso/25 hover:bg-white disabled:opacity-60"
-                  >
-                    {oauthBusy === p ? <Loader2 className="size-4 animate-spin" aria-hidden /> : p === "google" ? <GoogleMark /> : <GithubMark />}
-                    {p === "google" ? d.auth.withGoogle : d.auth.withGithub}
-                  </motion.button>
-                ))}
+                {(["google", "github"] as const).map((p) => {
+                  // Off in the project's settings: the button would only land the
+                  // student on a raw JSON error, so it is shown as unavailable.
+                  const off = providers !== null && !providers.has(p);
+                  return (
+                    <div key={p}>
+                      <motion.button
+                        type="button"
+                        onClick={() => oauth(p)}
+                        disabled={!!oauthBusy || off}
+                        title={off ? d.auth.providerOff : undefined}
+                        whileHover={off ? undefined : { y: -2 }}
+                        whileTap={off ? undefined : { scale: 0.97 }}
+                        className="inline-flex h-12 w-full items-center justify-center gap-2.5 rounded-full border border-espresso/12 bg-white/60 px-4 text-sm font-semibold text-espresso transition-colors hover:border-espresso/25 hover:bg-white disabled:opacity-60"
+                      >
+                        {oauthBusy === p ? <Loader2 className="size-4 animate-spin" aria-hidden /> : p === "google" ? <GoogleMark /> : <GithubMark />}
+                        {p === "google" ? d.auth.withGoogle : d.auth.withGithub}
+                      </motion.button>
+                      {off && <p className="mt-1.5 text-center text-[11px] font-medium text-muted">{d.auth.providerOff}</p>}
+                    </div>
+                  );
+                })}
               </div>
               <div className="flex items-center gap-3 py-1 text-xs font-medium text-muted" aria-hidden>
                 <span className="h-px flex-1 bg-espresso/10" />

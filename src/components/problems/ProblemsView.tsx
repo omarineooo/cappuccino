@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, m } from "motion/react";
 import { CheckCircle2, CircleDot, Loader2, Search, X } from "lucide-react";
 import type { Problem, TopicId } from "@/lib/types";
 import { PROBLEMS } from "@/lib/data/problems";
@@ -10,11 +10,19 @@ import { TOPICS } from "@/lib/data/topics";
 import { useI18n } from "@/lib/i18n/I18nProvider";
 import { useApp } from "@/lib/store/AppStore";
 import { services } from "@/lib/services";
+import { createQueryCache, queryKey } from "@/lib/query-cache";
 import { cn, problemHref, rankFor } from "@/lib/utils";
 
 type Status = "all" | "solved" | "tried" | "todo";
 /** How many rows are rendered at once; the rest wait behind "show more". */
 const PAGE = 60;
+
+/**
+ * The first page of a query, kept for five minutes: leaving the archive and coming
+ * back is the most common navigation here, and it should not re-run list() and
+ * count() on the database.
+ */
+const listCache = createQueryCache<{ rows: Problem[]; total: number | null }>(5 * 60_000);
 
 const BANDS = [
   { id: "all", min: 0, max: 9999, label: "" },
@@ -51,21 +59,32 @@ export function ProblemsView() {
     let alive = true;
     // Typing waits a moment; a filter change goes straight out.
     const timer = setTimeout(async () => {
+      const query = {
+        ...range,
+        topics: topics.length ? topics : undefined,
+        search: q.trim() || undefined,
+        status,
+        limit: PAGE,
+        offset: 0,
+      };
+      const key = queryKey(query);
+      const hit = listCache.get(key);
+      if (hit) {
+        if (!alive) return;
+        setItems(hit.rows);
+        setTotal(hit.total);
+        setLoading(false);
+        return;
+      }
+
       setLoading(true);
       try {
-        const query = {
-          ...range,
-          topics: topics.length ? topics : undefined,
-          search: q.trim() || undefined,
-          status,
-          limit: PAGE,
-          offset: 0,
-        };
         const [rows, count] = await Promise.all([
           services.problems.list(query),
           services.problems.count ? services.problems.count(query).catch(() => null) : Promise.resolve(null),
         ]);
         if (!alive) return;
+        listCache.set(key, { rows, total: count });
         setItems(rows);
         setTotal(count);
       } catch {
@@ -198,7 +217,7 @@ export function ProblemsView() {
             const tried = triedIds.has(p.id);
             const rank = rankFor(p.rating);
             return (
-              <motion.li
+              <m.li
                 key={p.id}
                 layout
                 initial={{ opacity: 0, y: 10 }}
@@ -231,7 +250,7 @@ export function ProblemsView() {
                     <span className="hidden text-xs text-muted sm:block">{d.ranks[rank.key]}</span>
                   </span>
                 </Link>
-              </motion.li>
+              </m.li>
             );
           })}
         </AnimatePresence>
