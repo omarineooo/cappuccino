@@ -26,26 +26,42 @@ interface Question {
 interface Row {
   sid: string;
   seq: number;
-  journal: Journal;
+  /** Null: too old, its text was dropped to make room (trim_solve_sessions). */
+  journal: Journal | null;
   asked: number;
   question: Question | null;
 }
 
 const TABLE = "solve_sessions";
 
+/** What one account may keep as typed code. An ordinary solution takes about 3 KB. */
+const MAX_KEPT_BYTES = 5_000_000;
+/** Smaller texts are not worth a query: even 1,500 of them stay harmless. */
+const SMALL_TEXT = 8_000;
+
+/** Makes room after a large text was stored. Never throws: the edits themselves are in. */
+async function makeRoom(db: SupabaseClient, userId: string, journal: Journal): Promise<void> {
+  const size = [...Object.values(journal.texts), ...journal.past].reduce((sum, text) => sum + text.length, 0);
+  if (size <= SMALL_TEXT) return;
+  const { error } = await db.rpc("trim_solve_sessions", { p_user: userId, p_bytes: MAX_KEPT_BYTES });
+  if (error) console.error("[solve] old typing not dropped", error.message);
+}
+
 async function load(db: SupabaseClient, userId: string, problemId: string): Promise<Row | null> {
   const { data, error } = await db.from(TABLE).select("sid, seq, journal, asked, question").eq("user_id", userId).eq("problem_id", problemId).maybeSingle();
   if (error) throw new Error(`Solve session could not be read: ${error.message}`);
-  return data as Row | null;
+  const row = data as Row | null;
+  return row && { ...row, journal: row.journal?.texts ? row.journal : null };
 }
 
 /** Opens a problem. A second window takes over: only the newest one is listened to. */
 export async function startSession(db: SupabaseClient, userId: string, problemId: string, language: Language, fresh: boolean): Promise<string> {
   const row = await load(db, userId, problemId);
   const sid = randomUUID();
-  const journal = row ? reopen(row.journal, language, fresh) : newJournal(language, Date.now());
+  const journal = row?.journal ? reopen(row.journal, language, fresh) : newJournal(language, Date.now());
   const { error } = await db.from(TABLE).upsert({ user_id: userId, problem_id: problemId, sid, seq: 0, journal, updated_at: new Date().toISOString() });
   if (error) throw new Error(`Solve session could not be stored: ${error.message}`);
+  await makeRoom(db, userId, journal);
   return sid;
 }
 
@@ -55,7 +71,7 @@ export async function startSession(db: SupabaseClient, userId: string, problemId
  */
 export async function addOps(db: SupabaseClient, userId: string, problemId: string, sid: string, seq: number, ops: JournalOp[]): Promise<{ seq: number; wait: number } | null> {
   const row = await load(db, userId, problemId);
-  if (!row || row.sid !== sid || seq > row.seq) return null;
+  if (!row?.journal || row.sid !== sid || seq > row.seq) return null;
   const done = applyOps(row.journal, ops.slice(row.seq - seq), Date.now());
   if (!done) return null;
   const next = row.seq + done.applied;
@@ -69,7 +85,9 @@ export async function addOps(db: SupabaseClient, userId: string, problemId: stri
     .eq("seq", row.seq)
     .select("seq");
   if (error) throw new Error(`Edits could not be stored: ${error.message}`);
-  return data.length ? { seq: next, wait: done.wait } : null;
+  if (!data.length) return null;
+  await makeRoom(db, userId, done.journal);
+  return { seq: next, wait: done.wait };
 }
 
 /**
