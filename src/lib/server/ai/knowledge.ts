@@ -74,6 +74,15 @@ function names(heading: string, asked: Set<string>): boolean {
   return own.length > 0 && own.filter((w) => asked.has(w)).length / own.length >= 0.6;
 }
 
+/**
+ * "Framing (social sciences)", "Handshake (company)": when Wikipedia has to say which
+ * meaning an article is about, a reading list only wants a technical one.
+ */
+export function technical(title: string): boolean {
+  const meaning = /\(([^)]*)\)\s*$/.exec(title)?.[1];
+  return meaning === undefined || /comput|program|algorithm|data|software|hardware|network|protocol|mathemat|graph|index|logic|statistic|machine|signal|electr|engineering|physics|geometry|unix|file|game|language/i.test(meaning);
+}
+
 /** True when a text uses most of the words that were asked for. */
 export function covers(text: string, asked: Set<string>): boolean {
   const used = new Set(words(text));
@@ -140,7 +149,7 @@ export async function web(terms: string, signal: AbortSignal, loose = false): Pr
   return pages
     .sort((a, b) => (a.index ?? 9) - (b.index ?? 9))
     .flatMap(({ title, extract }) =>
-      title && extract && (names(title.replace(/\(.*\)/, ""), asked) || (loose && covers(`${title} ${extract}`, asked)))
+      title && extract && (names(title.replace(/\(.*\)/, ""), asked) || (loose && covers(`${title} ${extract}`, asked))) && (!loose || technical(title))
         ? [{ title: `${title} (Wikipedia)`, url: `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replaceAll(" ", "_"))}`, text: extract.slice(0, MAX_TEXT) }]
         : [],
     );
